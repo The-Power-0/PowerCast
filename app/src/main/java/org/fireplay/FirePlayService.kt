@@ -19,15 +19,17 @@ class FirePlayService : Service() {
 
     private var multicastLock: WifiManager.MulticastLock? = null
     private var jmdns: JmDNS? = null
-    private var started = false
+    @Volatile private var started = false
+    private val discovery = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     companion object {
-        private const val TAG = "FirePlay"
-        private const val CHANNEL_ID = "fireplay-svc"
+        private const val TAG = "PowerCast"
+        private const val CHANNEL_ID = "powercast-svc"
         private const val NOTIF_ID = 1
         const val AIRPLAY_PORT = 7000
         const val RAOP_PORT = 7000
         var deviceMac = "00:15:5d:62:9a:dd"
+        var receiverName = "PowerCast"
         var devicePi = "00000000-0000-0000-0000-000000000000"
     }
 
@@ -45,42 +47,46 @@ class FirePlayService : Service() {
         if (!started) {
             started = true
             generateDeviceId()
-            Thread { startJmdns() }.start()
             val keyFile = filesDir.resolve("airplay.key").absolutePath
-            MainActivity.nativeStart("FirePlay", AIRPLAY_PORT, RAOP_PORT, deviceMac, devicePi, keyFile)
+            val rc = MainActivity.nativeStart(receiverName, AIRPLAY_PORT, RAOP_PORT, deviceMac, devicePi, keyFile)
+            if (rc < 0) {
+                Log.e(TAG, "Receiver failed to bind port $AIRPLAY_PORT: $rc")
+                started = false
+                MainActivity.nativeStop()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            val airplayTxt = MainActivity.nativeGetTxtRecordsAirplay()
+            val raopTxt = MainActivity.nativeGetTxtRecordsRaop()
+            discovery.execute { if (started) startJmdns(airplayTxt, raopTxt) }
         }
         return START_STICKY
     }
 
     private fun generateDeviceId() {
-        val prefs = getSharedPreferences("fireplay", MODE_PRIVATE)
+        val prefs = getSharedPreferences("powercast", MODE_PRIVATE)
         if (!prefs.contains("pi")) {
             prefs.edit()
                 .putString("pi", java.util.UUID.randomUUID().toString())
                 .apply()
         }
         devicePi = prefs.getString("pi", "")!!
-        deviceMac = getWifiMac()
+        // UUID-derived locally administered MAC is stable and unique even on
+        // Fire OS devices which hide their Wi-Fi hardware address.
+        val raw = java.util.UUID.fromString(devicePi).toString().replace("-", "")
+        deviceMac = "02:" + raw.take(10).chunked(2).joinToString(":")
+        receiverName = prefs.getString("receiver_name", null)
+            ?.takeIf { it.isNotBlank() } ?: "PowerCast-" + raw.take(4).uppercase(java.util.Locale.ROOT)
+        NowPlaying.receiverName(receiverName)
         Log.i(TAG, "service: deviceMac=$deviceMac pi=$devicePi")
-    }
-
-    private fun getWifiMac(): String {
-        try {
-            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
-            while (interfaces.hasMoreElements()) {
-                val nic = interfaces.nextElement()
-                if (nic.name != "wlan0") continue
-                val mac = nic.hardwareAddress ?: continue
-                return mac.joinToString(":") { "%02x".format(it) }
-            }
-        } catch (_: Exception) {}
-        return "00:15:5d:62:9a:dd"
     }
 
     override fun onDestroy() {
         started = false
-        Thread { stopJmdns() }.start()
+        discovery.execute { stopJmdns() }
+        discovery.shutdown()
         MainActivity.nativeStop()
+        NowPlaying.disconnected()
         multicastLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
@@ -88,7 +94,7 @@ class FirePlayService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
-            val ch = NotificationChannel(CHANNEL_ID, "FirePlay",
+            val ch = NotificationChannel(CHANNEL_ID, "PowerCast",
                 NotificationManager.IMPORTANCE_LOW)
             nm.createNotificationChannel(ch)
         }
@@ -97,14 +103,14 @@ class FirePlayService : Service() {
     private fun startForegroundWithNotif() {
         val notif: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("FirePlay")
+                .setContentTitle("PowerCast")
                 .setContentText("Ready to receive AirPlay")
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .build()
         else
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-                .setContentTitle("FirePlay")
+                .setContentTitle("PowerCast")
                 .setContentText("Ready to receive AirPlay")
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .build()
@@ -118,27 +124,24 @@ class FirePlayService : Service() {
 
     private fun acquireMulticastLock() {
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        multicastLock = wifi.createMulticastLock("fireplay-mdns").apply {
+        multicastLock = wifi.createMulticastLock("powercast-mdns").apply {
             setReferenceCounted(false)
             acquire()
         }
         Log.i(TAG, "service: MulticastLock acquired")
     }
 
-    private fun startJmdns() {
+    private fun startJmdns(airplayTxt: Map<String, String>, raopTxt: Map<String, String>) {
         try {
             val addr = pickLanAddress()
             Log.i(TAG, "service: jmDNS binding to $addr")
-            val j = JmDNS.create(addr, "FirePlay")
+            val j = JmDNS.create(addr, receiverName)
             jmdns = j
 
-            val airplayTxt = MainActivity.nativeGetTxtRecordsAirplay()
-            val raopTxt = MainActivity.nativeGetTxtRecordsRaop()
-
             j.registerService(JmdnsServiceInfo.create(
-                "_airplay._tcp.local.", "FirePlay", AIRPLAY_PORT, 0, 0, airplayTxt))
+                "_airplay._tcp.local.", receiverName, AIRPLAY_PORT, 0, 0, airplayTxt))
             j.registerService(JmdnsServiceInfo.create(
-                "_raop._tcp.local.", "00155D629ADD@FirePlay", RAOP_PORT, 0, 0, raopTxt))
+                "_raop._tcp.local.", deviceMac.replace(":", "").uppercase(java.util.Locale.ROOT) + "@" + receiverName, RAOP_PORT, 0, 0, raopTxt))
 
             Log.i(TAG, "service: jmDNS registered both services")
         } catch (t: Throwable) {

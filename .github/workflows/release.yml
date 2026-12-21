@@ -1,113 +1,96 @@
-name: Release
-
+name: Publish signed PowerCast release
 on:
   push:
-    tags:
-      - "v*.*.*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Existing tag to rebuild (e.g., v0.1.0)"
-        required: true
-
+    tags: ['v*.*.*']
 permissions:
-  contents: write
-
+  contents: read
 jobs:
   build:
-    name: Build APK
+    if: github.repository == 'The-Power-0/PowerCast'
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
-
-      - name: Resolve tag and version
-        id: vars
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          VERSION="${TAG#v}"
-          echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Check gradle versionName matches tag
-        run: |
-          GRADLE_VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
-          if [ "$GRADLE_VER" != "${{ steps.vars.outputs.version }}" ]; then
-            echo "::error::versionName in app/build.gradle.kts ($GRADLE_VER) does not match tag ${{ steps.vars.outputs.version }}"
-            exit 1
-          fi
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
-
+          java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-28 platforms;android-34 build-tools;34.0.0 ndk;27.0.12077973"
-
+          packages: 'platforms;android-34 build-tools;34.0.0 ndk;27.3.13750724 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
-
-      - name: Fetch prebuilt OpenSSL libs from upstream KDAB/android_openssl
+          gradle-version: '8.7'
+      - name: Check tag, tests and dependencies
         run: |
-          # .gitignore excludes *.a, so CI needs to pull these from upstream.
-          git clone --depth 1 https://github.com/KDAB/android_openssl /tmp/kdab-ssl
-          for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
-            mkdir -p "third_party/android_openssl/ssl_3/$ABI"
-            if [ -d "/tmp/kdab-ssl/ssl_3/$ABI" ]; then
-              cp -v /tmp/kdab-ssl/ssl_3/$ABI/*.a \
-                   "third_party/android_openssl/ssl_3/$ABI/"
-            fi
-          done
-
-      - name: Build release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
-
-      - name: Collect APK
-        id: apk
+          test "${GITHUB_REF_NAME#v}" = "$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)"
+          bash scripts/test-metadata.sh
+          bash scripts/fetch-openssl.sh
+      - name: Configure persistent signing key
+        env:
+          PC_SIGNING: ${{ secrets.PC_RELEASE_SIGNING }}
         run: |
-          APK=$(find app/build/outputs/apk -type f -name "*.apk" | head -1)
-          if [ -z "$APK" ]; then
-            echo "::error::No APK produced"
+          python3 - <<'PY_SIGN'
+          import os, json, base64
+          from pathlib import Path
+          config = json.loads(os.environ["PC_SIGNING"])
+          key = Path(os.environ["RUNNER_TEMP"]) / "powercast.jks"
+          key.write_bytes(base64.b64decode(config["keystore"], validate=True))
+          key.chmod(0o600)
+          password = config["password"]
+          key_password = config.get("key_password", password)
+          alias = config.get("alias", "powercast")
+          for value in (password, key_password):
+              if not value or "\n" in value or "\r" in value:
+                  raise ValueError("Invalid signing password")
+              print("::add-mask::" + value)
+          if "\n" in alias or "\r" in alias:
+              raise ValueError("Invalid alias")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              for name, value in {"SIGNING_KEYSTORE_FILE": str(key),
+                  "SIGNING_KEYSTORE_PASSWORD": password, "SIGNING_KEY_PASSWORD": key_password,
+                  "SIGNING_KEY_ALIAS": alias}.items():
+                  env.write(f"{name}={value}\n")
+          PY_SIGN
+      - name: Build and verify signed APK
+        run: |
+          gradle :app:assembleRelease --no-daemon --stacktrace
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | tee badging.txt
+          grep -F "package: name='com.power.powercast'" badging.txt
+          grep -F "sdkVersion:'28'" badging.txt
+          unzip -l "$apk" | grep 'lib/armeabi-v7a/libfireplay.so'
+          unzip -l "$apk" | grep 'lib/arm64-v8a/libfireplay.so'
+          mkdir -p dist
+          cp "$apk" "dist/PowerCast-${GITHUB_REF_NAME}.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/powercast.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PowerCast-release
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PowerCast-release
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
             exit 1
           fi
-          DEST="FirePlay-${{ steps.vars.outputs.tag }}.apk"
-          cp "$APK" "$DEST"
-          sha256sum "$DEST" | tee "${DEST}.sha256"
-          echo "path=$DEST" >> "$GITHUB_OUTPUT"
-
-      - name: Extract changelog entry
-        run: |
-          awk '/^## \[${{ steps.vars.outputs.version }}\]/{flag=1; next} /^## \[/{flag=0} flag' CHANGELOG.md > RELEASE_NOTES.md
-          if [ ! -s RELEASE_NOTES.md ]; then
-            echo "See git log for ${{ steps.vars.outputs.tag }}." > RELEASE_NOTES.md
-          fi
-          {
-            echo
-            echo "### Install"
-            echo
-            echo "Download the APK below and sideload it on your Fire TV:"
-            echo
-            echo '```bash'
-            echo "adb connect <fire-tv-ip>:5555"
-            echo "adb install FirePlay-${{ steps.vars.outputs.tag }}.apk"
-            echo '```'
-            echo
-            echo "Or use the Downloader app on Fire TV to fetch the APK URL directly."
-          } >> RELEASE_NOTES.md
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.vars.outputs.tag }}
-          name: ${{ steps.vars.outputs.version }}
-          body_path: RELEASE_NOTES.md
-          files: |
-            ${{ steps.apk.outputs.path }}
-            ${{ steps.apk.outputs.path }}.sha256
-          make_latest: true
+          args=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "PowerCast ${GITHUB_REF_NAME#v}" "${args[@]}"

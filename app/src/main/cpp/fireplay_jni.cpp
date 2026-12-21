@@ -1,9 +1,8 @@
-// FirePlay JNI bridge — wires UxPlay's protocol library into the
-// Android process. Renderers are no-ops for now; the goal of this layer
-// is to get pairing + AirPlay HTTP working end-to-end.
+// PowerCast JNI bridge — based on FirePlay, using UxPlay and native Android renderers.
 
 #include <jni.h>
 #include <string>
+#include <cstring>
 #include <android/log.h>
 #include <pthread.h>
 
@@ -71,6 +70,7 @@ void cb_conn_init_renderer(void *) {
 void cb_conn_destroy_renderer(void *) {
     fireplay_audio_shutdown();
     fireplay_video_shutdown();
+    notify_main("onReceiverDisconnected");
     LOGI("conn_destroy: audio+video torn down");
 }
 void cb_video_process(void *, raop_ntp_t *, video_decode_struct *data) {
@@ -87,9 +87,38 @@ void cb_audio_flush  (void *)                                                  {
 void cb_video_flush  (void *)                                                  {}
 double cb_audio_set_client_volume(void *)                                      { return -30.0; }
 void cb_audio_set_volume(void *, float)                                        {}
-void cb_audio_set_metadata(void *, const void *, int)                          {}
-void cb_audio_set_coverart(void *, const void *, int)                          {}
-void cb_audio_stop_coverart_rendering(void *)                                  {}
+// The RTP callback owns the source buffer only until it returns. Copy a
+// bounded payload into Java and let the UI process it independently.
+void forward_payload(const char *method, const void *data, int len, int limit) {
+    if (!data || len <= 0 || len > limit || !g_jvm || !g_main_class) return;
+    JNIEnv *env = nullptr;
+    bool attached = false;
+    if (g_jvm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        attached = true;
+    }
+    jmethodID callback = env->GetStaticMethodID(g_main_class, method, "([B)V");
+    if (callback && !env->ExceptionCheck()) {
+        jbyteArray bytes = env->NewByteArray(len);
+        if (bytes) {
+            env->SetByteArrayRegion(bytes, 0, len, static_cast<const jbyte *>(data));
+            if (!env->ExceptionCheck()) env->CallStaticVoidMethod(g_main_class, callback, bytes);
+            env->DeleteLocalRef(bytes);
+        }
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        LOGW("Unable to deliver %s", method);
+    }
+    if (attached) g_jvm->DetachCurrentThread();
+}
+void cb_audio_set_metadata(void *, const void *data, int len) {
+    forward_payload("onAudioMetadata", data, len, 256 * 1024);
+}
+void cb_audio_set_coverart(void *, const void *data, int len) {
+    forward_payload("onAudioArtwork", data, len, 8 * 1024 * 1024);
+}
+void cb_audio_stop_coverart_rendering(void *) { notify_main("onAudioArtworkCleared"); }
 void cb_audio_remote_control_id(void *, const char *, const char *)            {}
 void cb_audio_set_progress(void *, uint32_t *, uint32_t *, uint32_t *)         {}
 void cb_audio_get_format(void *, unsigned char *ct, unsigned short *spf, bool *usingScreen, bool *isMedia, uint64_t *audioFormat) {
@@ -120,7 +149,10 @@ void cb_video_report_size(void *, float *width_source, float *height_source, flo
         if (attached) g_jvm->DetachCurrentThread();
     }
 }
-void cb_mirror_video_running(void *, bool running)                             { LOGI("mirror_video_running=%d", running); }
+void cb_mirror_video_running(void *, bool running) {
+    LOGI("mirror_video_running=%d", running);
+    if (!running) notify_main("onVideoEnded");
+}
 void cb_report_client_request(void *, char *deviceid, char *model, char *name, bool *admit) {
     LOGI("client request deviceid=%s model=%s name=%s", deviceid?deviceid:"", model?model:"", name?name:"");
     if (admit) *admit = true;

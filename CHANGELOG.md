@@ -1,3 +1,16 @@
+# PowerCast changelog
+
+## [0.1.0-beta.1]
+
+- Initial independently maintained PowerCast fork of FirePlay.
+- AirPlay DMAP track details and sender-provided album artwork.
+- Artwork-derived background and automatic text contrast.
+- Native UI, asynchronous bounded artwork decoding, stable per-install receiver identity.
+- Red Vinyl Cast application branding, ARMv7/ARM64 builds and signed-release workflow.
+- Hardware validation pending; see docs/TESTING.md.
+
+## Upstream FirePlay history
+
 # Changelog
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).

@@ -9,11 +9,11 @@ android {
     ndkVersion = "27.3.13750724"
 
     defaultConfig {
-        applicationId = "org.fireplay"
+        applicationId = "com.power.powercast"
         minSdk = 28        // Fire OS 7 = Android 9
         targetSdk = 28     // targeting Fire OS 7 specifically for AFTGAZL
-        versionCode = 6
-        versionName = "0.2.0"
+        versionCode = 1
+        versionName = "0.1.0-beta.1"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -46,13 +46,24 @@ android {
         jvmTarget = "17"
     }
 
+    signingConfigs {
+        create("powercastRelease") {
+            val path = System.getenv("SIGNING_KEYSTORE_FILE")
+            if (!path.isNullOrBlank()) {
+                storeFile = file(path)
+                storePassword = System.getenv("SIGNING_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Sign release builds with the debug keystore so the APK is
-            // installable via sideload. F-Droid rebuilds from source and
-            // signs with its own key; Play Store is not a target.
-            signingConfig = signingConfigs.getByName("debug")
+            // Official releases require a persistent repository signing key.
+            // Local development uses assembleDebug rather than rotating keys.
+            signingConfig = signingConfigs.getByName("powercastRelease")
         }
     }
 

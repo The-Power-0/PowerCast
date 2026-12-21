@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FirePlay"
+rootProject.name = "PowerCast"
 include(":app")

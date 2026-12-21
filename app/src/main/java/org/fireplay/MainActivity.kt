@@ -12,14 +12,26 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private lateinit var surfaceView: SurfaceView
-    private var splash: View? = null
+    private lateinit var splash: View
+    private lateinit var nowPlaying: View
+    private lateinit var cover: ImageView
+    private lateinit var title: TextView
+    private lateinit var artist: TextView
+    private lateinit var album: TextView
+    private lateinit var status: TextView
+    private lateinit var receiver: TextView
+    private val stateListener: (NowPlaying.State) -> Unit = { render(it) }
 
     companion object {
-        private const val TAG = "FirePlay"
+        private const val TAG = "PowerCast"
         init { System.loadLibrary("fireplay") }
 
         @JvmStatic external fun nativeStart(name: String, airplayPort: Int, raopPort: Int, mac: String, pi: String, keyFile: String): Int
@@ -28,21 +40,21 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         @JvmStatic external fun nativeGetTxtRecordsAirplay(): Map<String, String>
         @JvmStatic external fun nativeGetTxtRecordsRaop(): Map<String, String>
 
-        // Renderer notifies us when first video frame renders so we hide splash.
-        @JvmStatic fun onFirstFrame() {
-            instance?.runOnUiThread { instance?.splash?.visibility = View.GONE }
-        }
-        @JvmStatic fun onMediaIdle() {
-            instance?.runOnUiThread {
-                instance?.splash?.visibility = View.VISIBLE
-                instance?.moveTaskToBack(true)
-            }
-        }
+        @JvmStatic fun onFirstFrame() = NowPlaying.videoStarted()
+        // Codec teardown can occur during a surface resize; it is not a
+        // receiver disconnect and must not discard the song or exit the UI.
+        @JvmStatic fun onMediaIdle() { }
+        @JvmStatic fun onVideoEnded() = NowPlaying.videoEnded()
+        @JvmStatic fun onReceiverDisconnected() = NowPlaying.disconnected()
+        @JvmStatic fun onAudioMetadata(bytes: ByteArray) = NowPlaying.metadata(bytes)
+        @JvmStatic fun onAudioArtwork(bytes: ByteArray) = NowPlaying.artwork(bytes)
+        @JvmStatic fun onAudioArtworkCleared() = NowPlaying.clearArtwork()
         @JvmStatic fun onVideoSizeChanged(width: Int, height: Int) {
             instance?.runOnUiThread { instance?.applyAspectRatio(width, height) }
         }
         @JvmStatic
         fun onConnectionStart() {
+            NowPlaying.connected()
             val ctx = appContext ?: instance ?: return
             Log.i(TAG, "onConnectionStart: launching Activity from ${ctx.javaClass.simpleName}")
             val intent = Intent(ctx, MainActivity::class.java).apply {
@@ -64,6 +76,22 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         setContentView(R.layout.activity_main)
         surfaceView = findViewById(R.id.surface)
         splash = findViewById(R.id.splash)
+        nowPlaying = findViewById(R.id.now_playing)
+        cover = findViewById(R.id.cover)
+        title = findViewById(R.id.song_title)
+        artist = findViewById(R.id.song_artist)
+        album = findViewById(R.id.song_album)
+        status = findViewById(R.id.playback_status)
+        receiver = findViewById(R.id.receiver_name)
+        // Responsive square cover, with TV-safe margins and remaining space
+        // reserved for long song titles.
+        nowPlaying.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val size = minOf((bottom - top) * 62 / 100, (right - left) * 38 / 100)
+            if (size > 0 && (cover.layoutParams.width != size || cover.layoutParams.height != size)) {
+                cover.layoutParams = cover.layoutParams.apply { width = size; height = size }
+            }
+        }
+        NowPlaying.attach(stateListener)
         surfaceView.holder.addCallback(this)
         instance = this
         appContext = applicationContext
@@ -76,8 +104,32 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        NowPlaying.detach(stateListener)
         if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    private fun render(state: NowPlaying.State) {
+        receiver.text = state.receiver
+        splash.visibility = if (!state.connected && !state.video) View.VISIBLE else View.GONE
+        nowPlaying.visibility = if (state.connected && !state.video) View.VISIBLE else View.GONE
+        if (!state.connected || state.video) return
+
+        val color = state.color
+        nowPlaying.setBackgroundColor(color)
+        val foreground = if (ColorUtils.calculateContrast(Color.WHITE, color) >=
+            ColorUtils.calculateContrast(Color.BLACK, color)) Color.WHITE else Color.BLACK
+        title.setTextColor(foreground)
+        artist.setTextColor(foreground)
+        album.setTextColor(foreground)
+        status.setTextColor(foreground)
+        title.text = state.title.ifBlank { "AirPlay audio" }
+        artist.text = state.artist
+        artist.visibility = if (state.artist.isBlank()) View.GONE else View.VISIBLE
+        album.text = state.album
+        album.visibility = if (state.album.isBlank()) View.GONE else View.VISIBLE
+        if (state.artwork == null) cover.setImageResource(R.drawable.powercast_mark)
+        else cover.setImageBitmap(state.artwork)
     }
 
     private fun scheduleAutoStart() {
@@ -86,7 +138,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         ).build()
         androidx.work.WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork(
-                "fireplay-keepalive",
+                "powercast-keepalive",
                 androidx.work.ExistingPeriodicWorkPolicy.KEEP,
                 req
             )
