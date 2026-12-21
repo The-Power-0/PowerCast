@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="120 55 1080 1080" width="4096" height="4096">
+<title>PowerCast — Vinyl Cast V2</title><desc>Editable vector mark with red metallic vinyl grooves and wireless arcs; transparent background.</desc>
+<defs>
+<linearGradient id="brand" gradientUnits="userSpaceOnUse" x1="195" y1="150" x2="1090" y2="730"><stop stop-color="#FFB0B5"/><stop offset=".18" stop-color="#FF5866"/><stop offset=".43" stop-color="#F10A25"/><stop offset=".62" stop-color="#B80019"/><stop offset=".77" stop-color="#FF2439"/><stop offset="1" stop-color="#FF6975"/></linearGradient>
+<linearGradient id="navy" x2="1" y2="1"><stop stop-color="#030D2C"/><stop offset="1" stop-color="#1A0641"/></linearGradient>
+<linearGradient id="silver" x2=".8" y2="1"><stop stop-color="#FFFFFF"/><stop offset=".55" stop-color="#D1C9CE"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>
+<radialGradient id="vinyl" cx=".35" cy=".3" r=".8"><stop stop-color="#35343C"/><stop offset=".48" stop-color="#17151B"/><stop offset="1" stop-color="#08070A"/></radialGradient>
+<linearGradient id="groove" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#E6DDE2" stop-opacity=".65"/><stop offset=".35" stop-color="#49414A" stop-opacity=".22"/><stop offset=".65" stop-color="#8F1528" stop-opacity=".5"/><stop offset="1" stop-color="#FF6677" stop-opacity=".8"/></linearGradient>
+</defs>
+
+<g id="record" transform="translate(-160 -125) scale(1.28)"><circle cx="550" cy="624" r="301" fill="url(#vinyl)" stroke="url(#silver)" stroke-width="10"/>
+<circle cx="550" cy="624" r="151" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="163" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="175" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="187" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="199" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="211" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="223" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="235" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="247" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="259" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="271" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="283" fill="none" stroke="url(#groove)" stroke-width="4"/>
+<circle cx="550" cy="624" r="132" fill="url(#brand)" stroke="#FF929C" stroke-width="3"/><circle cx="550" cy="624" r="112" fill="#280008" opacity=".35"/><path d="M519 558 Q509 552 509 565 V683 Q509 696 520 689 L622 631 Q634 624 622 617 Z" fill="url(#silver)"/></g>
+<g id="broadcast" transform="translate(12 12)" fill="none" stroke-linecap="round"><path d="M779 297 A145 145 0 0 1 924 442 M779 209 A233 233 0 0 1 1012 442 M779 121 A321 321 0 0 1 1100 442" stroke="#17070B" stroke-width="77"/><path d="M779 297 A145 145 0 0 1 924 442 M779 209 A233 233 0 0 1 1012 442 M779 121 A321 321 0 0 1 1100 442" stroke="url(#brand)" stroke-width="47"/><path d="M779 297 A145 145 0 0 1 924 442 M779 209 A233 233 0 0 1 1012 442 M779 121 A321 321 0 0 1 1100 442" stroke="#FFFFFF" stroke-width="2" opacity=".55"/></g></svg>

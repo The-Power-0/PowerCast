@@ -1,30 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 480">
-  <rect width="1280" height="480" rx="28" fill="#100b13"/>
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="120 55 1080 1080" x="52" y="48" width="384" height="384">
-<title>PowerCast — Vinyl Cast V2</title><desc>Editable vector mark with red metallic vinyl grooves and wireless arcs; transparent background.</desc>
-<defs>
-<linearGradient id="brand" gradientUnits="userSpaceOnUse" x1="195" y1="150" x2="1090" y2="730"><stop stop-color="#FFB0B5"/><stop offset=".18" stop-color="#FF5866"/><stop offset=".43" stop-color="#F10A25"/><stop offset=".62" stop-color="#B80019"/><stop offset=".77" stop-color="#FF2439"/><stop offset="1" stop-color="#FF6975"/></linearGradient>
-<linearGradient id="navy" x2="1" y2="1"><stop stop-color="#030D2C"/><stop offset="1" stop-color="#1A0641"/></linearGradient>
-<linearGradient id="silver" x2=".8" y2="1"><stop stop-color="#FFFFFF"/><stop offset=".55" stop-color="#D1C9CE"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>
-<radialGradient id="vinyl" cx=".35" cy=".3" r=".8"><stop stop-color="#35343C"/><stop offset=".48" stop-color="#17151B"/><stop offset="1" stop-color="#08070A"/></radialGradient>
-<linearGradient id="groove" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#E6DDE2" stop-opacity=".65"/><stop offset=".35" stop-color="#49414A" stop-opacity=".22"/><stop offset=".65" stop-color="#8F1528" stop-opacity=".5"/><stop offset="1" stop-color="#FF6677" stop-opacity=".8"/></linearGradient>
-</defs>
-
-<g id="record" transform="translate(-160 -125) scale(1.28)"><circle cx="550" cy="624" r="301" fill="url(#vinyl)" stroke="url(#silver)" stroke-width="10"/>
-<circle cx="550" cy="624" r="151" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="163" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="175" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="187" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="199" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="211" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="223" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="235" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="247" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="259" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="271" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="283" fill="none" stroke="url(#groove)" stroke-width="4"/>
-<circle cx="550" cy="624" r="132" fill="url(#brand)" stroke="#FF929C" stroke-width="3"/><circle cx="550" cy="624" r="112" fill="#280008" opacity=".35"/><path d="M519 558 Q509 552 509 565 V683 Q509 696 520 689 L622 631 Q634 624 622 617 Z" fill="url(#silver)"/></g>
-<g id="broadcast" transform="translate(12 12)" fill="none" stroke-linecap="round"><path d="M779 297 A145 145 0 0 1 924 442 M779 209 A233 233 0 0 1 1012 442 M779 121 A321 321 0 0 1 1100 442" stroke="#17070B" stroke-width="77"/><path d="M779 297 A145 145 0 0 1 924 442 M779 209 A233 233 0 0 1 1012 442 M779 121 A321 321 0 0 1 1100 442" stroke="url(#brand)" stroke-width="47"/><path d="M779 297 A145 145 0 0 1 924 442 M779 209 A233 233 0 0 1 1012 442 M779 121 A321 321 0 0 1 1100 442" stroke="#FFFFFF" stroke-width="2" opacity=".55"/></g></svg>
-  <text x="480" y="236" fill="#fff" font-family="sans-serif" font-weight="700" font-size="100">PowerCast</text>
-  <text x="484" y="304" fill="#ff8792" font-family="sans-serif" font-size="32">AirPlay for your TV</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="560" viewBox="0 0 1920 560">
+  <title>PowerCast — official Power family banner</title>
+  <desc>Red Vinyl Cast logo, silver POWER and red CAST wordmark on the Power ecosystem navy background.</desc>
+  <defs>
+    <linearGradient id="bannerBase" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#050B24"/><stop offset=".67" stop-color="#080D27"/><stop offset="1" stop-color="#180D2B"/></linearGradient>
+    <radialGradient id="bannerAura" cx=".15" cy=".50" r=".55"><stop stop-color="#A5143C" stop-opacity=".16"/><stop offset="1" stop-color="#050B24" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1920" height="560" rx="30" fill="url(#bannerBase)"/>
+  <rect width="1920" height="560" rx="30" fill="url(#bannerAura)"/>
+  <svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 1000 1000" shape-rendering="geometricPrecision" x="24" y="24">
+  <title>PowerCast — Vinyl Cast V3</title>
+  <desc>Original red vinyl receiver emblem, with the shared seven-vertex Power lightning bolt, silver chrome rim, deep navy record and three electric red broadcast arcs. Transparent, all-vector artwork.</desc>
+  <defs>
+    <linearGradient id="metalSilver" gradientUnits="userSpaceOnUse" x1="105" y1="220" x2="804" y2="930">
+      <stop stop-color="#FFFFFF" /><stop offset=".23" stop-color="#F8FCFF" /><stop offset=".53" stop-color="#D6E2F6" /><stop offset=".76" stop-color="#9EAECB" /><stop offset="1" stop-color="#F8FCFF" />
+    </linearGradient>
+    <linearGradient id="redEnergy" gradientUnits="userSpaceOnUse" x1="590" y1="115" x2="940" y2="475">
+      <stop stop-color="#FFD5D7" /><stop offset=".22" stop-color="#FF7885" /><stop offset=".46" stop-color="#FF263F" /><stop offset=".73" stop-color="#CE092B" /><stop offset="1" stop-color="#FF4462" />
+    </linearGradient>
+    <linearGradient id="arcRim" gradientUnits="userSpaceOnUse" x1="610" y1="110" x2="947" y2="465">
+      <stop stop-color="#FFF2F3" /><stop offset=".28" stop-color="#FFA9AE" /><stop offset=".67" stop-color="#FF415E" /><stop offset="1" stop-color="#FDA0B5" />
+    </linearGradient>
+    <radialGradient id="vinyl" gradientUnits="userSpaceOnUse" cx="315" cy="400" r="650">
+      <stop stop-color="#24334F" /><stop offset=".42" stop-color="#101B35" /><stop offset=".76" stop-color="#080E23" /><stop offset="1" stop-color="#040817" />
+    </radialGradient>
+    <linearGradient id="groove" gradientUnits="userSpaceOnUse" x1="110" y1="286" x2="731" y2="900">
+      <stop stop-color="#A9BEE4" stop-opacity=".70" /><stop offset=".22" stop-color="#415679" stop-opacity=".28" /><stop offset=".47" stop-color="#1D2949" stop-opacity=".65" /><stop offset=".71" stop-color="#E92B4C" stop-opacity=".62" /><stop offset="1" stop-color="#FF98AB" stop-opacity=".86" />
+    </linearGradient>
+    <linearGradient id="labelRed" gradientUnits="userSpaceOnUse" x1="330" y1="462" x2="544" y2="708">
+      <stop stop-color="#FF919D" /><stop offset=".22" stop-color="#F83350" /><stop offset=".55" stop-color="#B4082B" /><stop offset=".82" stop-color="#610D36" /><stop offset="1" stop-color="#E2224B" />
+    </linearGradient>
+    <radialGradient id="labelSheen" cx=".31" cy=".16" r=".78">
+      <stop stop-color="#FFF0F2" stop-opacity=".34" /><stop offset=".55" stop-color="#F46B80" stop-opacity=".05" /><stop offset="1" stop-color="#FF284D" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="boltSilver" gradientUnits="userSpaceOnUse" x1="570" y1="490" x2="290" y2="1004">
+      <stop stop-color="#FFFFFF" /><stop offset=".35" stop-color="#F9FCFF" /><stop offset=".68" stop-color="#D7E3FA" /><stop offset="1" stop-color="#FFCDD8" />
+    </linearGradient>
+    <path id="shared-power-bolt" d="M 485 490 L 590 490 L 517 594 L 620 594 L 271 1004 L 427 708 L 338 708 Z" />
+  </defs>
+  <g id="record">
+    <circle cx="431" cy="575" r="352" fill="#05091C" stroke="#90112F" stroke-width="7" />
+    <circle cx="431" cy="575" r="344" fill="url(#vinyl)" stroke="url(#metalSilver)" stroke-width="10" />
+    <circle cx="431" cy="575" r="330" fill="none" stroke="#667B9D" stroke-opacity=".51" stroke-width="2.4" />
+    <g fill="none" stroke="url(#groove)" stroke-width="3.4">
+      <circle cx="431" cy="575" r="316" /><circle cx="431" cy="575" r="298" /><circle cx="431" cy="575" r="280" />
+      <circle cx="431" cy="575" r="262" /><circle cx="431" cy="575" r="244" /><circle cx="431" cy="575" r="226" />
+      <circle cx="431" cy="575" r="208" /><circle cx="431" cy="575" r="190" /><circle cx="431" cy="575" r="172" />
+    </g>
+    <g fill="none" stroke-linecap="round">
+      <path d="M137 467 A313 313 0 0 1 367 269" stroke="#E5F1FF" stroke-opacity=".55" stroke-width="3.2" />
+      <path d="M161 477 A287 287 0 0 1 368 295" stroke="#9DB4DA" stroke-opacity=".42" stroke-width="2.1" />
+      <path d="M720 677 A307 307 0 0 1 503 873" stroke="#FF5A76" stroke-width="4.4" stroke-opacity=".86" />
+      <path d="M699 670 A284 284 0 0 1 498 851" stroke="#FF9CAB" stroke-width="2.2" stroke-opacity=".58" />
+    </g>
+    <circle cx="431" cy="575" r="148" fill="#090D23" stroke="#5F2449" stroke-width="3" />
+    <circle cx="431" cy="575" r="140" fill="url(#labelRed)" stroke="url(#metalSilver)" stroke-width="4.2" />
+    <circle cx="431" cy="575" r="135" fill="url(#labelSheen)" />
+    <circle cx="431" cy="575" r="127" fill="none" stroke="#FFC9D0" stroke-opacity=".30" stroke-width="1.5" />
+    <g transform="translate(252.8 276.2) scale(.40)" stroke-linejoin="round">
+      <use href="#shared-power-bolt" fill="#350C2B" stroke="#350C2B" stroke-width="18" stroke-opacity=".56" />
+      <use href="#shared-power-bolt" fill="url(#boltSilver)" stroke="#FFF8FC" stroke-width="3" />
+    </g>
+  </g>
+  <g id="casting-arcs" fill="none" stroke-linecap="round">
+    <path d="M646 252 A107 107 0 0 1 753 359 M646 166 A193 193 0 0 1 839 359 M646 80 A279 279 0 0 1 925 359" stroke="#04091C" stroke-width="79" />
+    <path d="M646 252 A107 107 0 0 1 753 359 M646 166 A193 193 0 0 1 839 359 M646 80 A279 279 0 0 1 925 359" stroke="#81143D" stroke-width="61" />
+    <path d="M646 252 A107 107 0 0 1 753 359 M646 166 A193 193 0 0 1 839 359 M646 80 A279 279 0 0 1 925 359" stroke="url(#arcRim)" stroke-width="53" />
+    <path d="M646 252 A107 107 0 0 1 753 359 M646 166 A193 193 0 0 1 839 359 M646 80 A279 279 0 0 1 925 359" stroke="url(#redEnergy)" stroke-width="46" />
+    <path d="M646 252 A107 107 0 0 1 753 359 M646 166 A193 193 0 0 1 839 359 M646 80 A279 279 0 0 1 925 359" stroke="#FFF1F5" stroke-opacity=".34" stroke-width="1.7" />
+  </g>
+</svg>
+  <path d="M565 115 V442" stroke="#E62B4D" stroke-width="3" opacity=".78"/>
+  <svg xmlns="http://www.w3.org/2000/svg" width="1190" height="180" viewBox="0 0 1200 180" version="1.1" id="svg7" x="600" y="158">
+  <title id="title1">PowerCast wordmark</title>
+  <defs id="defs7">
+    <linearGradient id="wordSilver" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FFFFFF" id="stop1" />
+      <stop offset=".52" stop-color="#F3F6FC" id="stop2" />
+      <stop offset="1" stop-color="#BFCDE7" id="stop3" />
+    </linearGradient>
+    <linearGradient id="wordRed" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#FF9CA9" id="stop4" />
+      <stop offset=".32" stop-color="#FF4561" id="stop5" />
+      <stop offset=".73" stop-color="#E51D3D" id="stop6" />
+      <stop offset="1" stop-color="#FF6986" id="stop7" />
+    </linearGradient>
+  </defs>
+  <path d="m 43.604492,29.546387 h 48.98584 q 18.015138,0 28.134278,8.279297 10.1958,8.202636 10.1958,22.844726 0,8.969238 -3.37305,17.095215 -3.37304,8.049316 -9.65918,14.105469 -6.82275,6.516113 -16.25195,9.505856 -9.429199,2.91309 -23.687988,2.91309 H 58.476562 L 50.810547,144 H 21.296387 Z M 69.055664,50.93457 62.769531,82.901855 h 16.328614 q 10.425781,0 15.945312,-4.90625 5.519533,-4.90625 5.519533,-14.258789 0,-6.209472 -3.98633,-9.505859 Q 92.666992,50.93457 85.230957,50.93457 Z M 223.65869,76.462402 q 0,-13.492187 -6.13281,-20.544922 -6.05615,-7.052734 -17.63184,-7.052734 -15.33203,0 -25.75781,13.798828 -10.34912,13.722168 -10.34912,34.42041 0,13.185546 6.05615,20.468266 6.05615,7.28271 16.86524,7.28271 8.81591,0 15.63867,-3.67969 6.89941,-3.75634 11.729,-11.03906 4.59961,-6.97607 7.05274,-15.715331 2.52978,-8.739258 2.52978,-17.938477 z m -19.47168,-48.98584 q 22.84473,0 36.72022,12.725586 13.95214,12.648926 13.95214,33.117188 0,13.952148 -4.29296,26.371094 -4.21631,12.41895 -12.34229,22.30811 -9.96582,12.18896 -23.61133,18.24511 -13.56884,5.97949 -31.354,5.97949 -22.76807,0 -36.64356,-12.64892 -13.87548,-12.64893 -13.87548,-33.19385 0,-14.028808 4.2163,-26.447753 4.21631,-12.418945 12.41895,-22.384765 9.8125,-12.112305 23.38135,-18.091797 13.64551,-5.979493 31.43066,-5.979493 z m 67.13379,2.069825 h 27.29102 l 3.52636,83.176273 35.95362,-83.176273 h 28.05761 l 3.75635,83.176273 34.72705,-83.176273 h 29.36084 L 384.70117,144 H 351.27734 L 347.44434,56.990723 310.41748,144 h -34.19043 z m 175.99121,0 h 79.57324 l -4.36963,22.308105 h -50.05908 l -4.13965,21.311524 h 47.146 l -4.44629,22.308105 h -47.06933 l -5.05957,26.217769 h 51.66894 L 506.34033,144 H 425.00391 Z M 580.60352,80.29541 q 10.04248,0 15.17871,-4.676269 5.21289,-4.67627 5.21289,-13.722168 0,-5.672852 -3.60303,-8.279297 -3.52637,-2.683106 -11.19238,-2.683106 h -12.18897 l -5.82617,29.36084 z M 564.2749,100.68701 555.76562,144 H 526.25146 L 548.55957,29.546387 h 43.61963 q 18.8584,0 28.59424,7.052734 9.73584,7.052734 9.73584,20.774902 0,13.875489 -7.66602,22.844727 -7.66601,8.969238 -20.7749,10.272461 5.97949,1.226562 9.96582,6.132812 3.98633,4.829587 6.97607,14.872067 L 628.74609,144 h -29.36084 l -8.58593,-28.44092 q -2.60645,-8.50928 -6.3628,-11.65234 -3.67968,-3.21973 -10.73242,-3.21973 z" id="power" style="font-style:italic;font-weight:900;font-size:157px;font-family:'DejaVu Sans';letter-spacing:-6;fill:url(#wordSilver)" aria-label="POWER" />
+  <path d="m 720.13525,138.63379 q -10.5791,3.75635 -20.31494,5.67285 -9.73584,1.9165 -18.4751,1.9165 -23.0747,0 -36.87353,-12.64892 -13.79883,-12.64893 -13.79883,-33.50049 0,-13.722168 4.36963,-25.834472 4.36963,-12.188965 12.87891,-22.231446 10.04248,-11.805664 24.14795,-18.168457 14.18212,-6.362793 30.51074,-6.362793 8.89258,0 17.86181,2.146485 8.96924,2.069824 18.24512,6.362793 l -4.75293,23.687988 q -7.35937,-5.596191 -14.79541,-8.202637 -7.43603,-2.606445 -15.94531,-2.606445 -17.7085,0 -29.66748,13.645508 -11.95899,13.645508 -11.95899,34.113769 0,13.185547 7.35938,20.698247 7.35937,7.51269 20.31494,7.51269 7.74268,0 16.40527,-2.75976 8.73926,-2.83643 19.54834,-8.81592 z m 91.20508,-15.48535 H 765.65088 L 754.30518,144 H 724.02441 L 788.72559,29.546387 h 33.73046 L 842.69434,144 h -28.05762 z m -34.57373,-20.7749 h 30.74072 l -6.89941,-44.079595 z m 177.3711,-69.224126 -4.75293,24.224609 q -8.6626,-4.292968 -17.09522,-6.362793 -8.43262,-2.146484 -16.48193,-2.146484 -11.03907,0 -17.24854,3.449707 -6.13281,3.449707 -6.13281,9.58252 0,3.909668 2.6831,6.132812 2.75977,2.146485 11.26905,4.216309 l 12.1123,2.989746 q 15.17871,3.833008 22.23145,11.115722 7.12939,7.206055 7.12939,18.705078 0,18.62842 -14.18213,29.89746 -14.10547,11.26904 -37.94677,11.26904 -11.11573,0 -22.15479,-2.06982 -10.9624,-2.06982 -21.46484,-6.13281 l 4.67627,-24.91455 q 10.1958,5.90283 19.77832,8.81592 9.65918,2.91308 19.01172,2.91308 10.11914,0 16.40527,-4.13965 6.36279,-4.13965 6.36279,-10.5791 0,-4.21631 -2.83642,-6.51611 -2.83643,-2.37647 -12.41895,-4.829592 l -12.03564,-2.989746 q -13.33887,-3.296387 -19.85498,-10.425782 -6.51612,-7.129394 -6.51612,-18.475097 0,-17.861817 13.64551,-28.594238 13.72217,-10.809083 36.87354,-10.809083 9.27587,0 19.01171,1.456543 9.8125,1.379883 19.93165,4.216309 z m 14.62158,-3.603027 h 105.48442 l -4.3697,22.308105 h -38.0234 L 1013.9121,144 h -29.51415 l 17.93845,-92.145508 h -38.02341 z" id="cast" style="font-style:italic;font-weight:900;font-size:157px;font-family:'DejaVu Sans';letter-spacing:-6;fill:url(#wordRed)" aria-label="CAST" />
+</svg>
+  <text x="659" y="394" font-family="DejaVu Sans,Arial,sans-serif" font-size="36" letter-spacing="6" fill="#C4D5F4">MUSIC  •  AIRPLAY  •  NOW PLAYING</text>
 </svg>

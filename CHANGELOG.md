@@ -2,6 +2,8 @@
 
 ## [0.1.0-beta.1]
 
+- Coordinate the PowerCast visual identity with the Power family: shared lightning bolt, electric-red vinyl mark, silver/red wordmark, navy README and Fire TV banners, and matching launcher/idle assets. Reorganize the README around downloads, features, controls, compatibility and setup.
+
 - Initial independently maintained PowerCast fork of FirePlay.
 - AirPlay DMAP track details and sender-provided album artwork.
 - Artwork-derived background and automatic text contrast.

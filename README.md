@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="docs/artwork/powercast-banner.svg" alt="PowerCast red vinyl and wireless signal artwork" width="640" />
+<img src="docs/artwork/powercast-banner.svg" alt="PowerCast — red vinyl, chrome Power lightning bolt and AirPlay signal artwork" width="640" />
 
 # PowerCast
 
-**AirPlay for Fire TV — music, album artwork and a TV-sized now-playing experience.**
+**Music on Fire TV, cast from your iPhone — with album artwork, track information and a screen that takes on the color of your music.**
 
-[![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
+[![Download](https://img.shields.io/badge/Download-Beta%20Builds-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
+[![Now Playing](https://img.shields.io/badge/Feature-Now%20Playing-DC1734?style=for-the-badge)](#now-playing)
 [![Fire OS](https://img.shields.io/badge/Fire%20OS-7%20%2F%208-30303B?style=for-the-badge)](#compatibility)
-[![Architecture](https://img.shields.io/badge/ARM-v7%20%2F%2064-CC1935?style=for-the-badge)](#compatibility)
-[![GPLv3](https://img.shields.io/badge/License-GPLv3-CC1935?style=for-the-badge)](LICENSE)
+[![GPLv3](https://img.shields.io/badge/License-GPLv3-B81440?style=for-the-badge)](LICENSE)
 
-*An independently maintained fork of [FirePlay](https://github.com/jimnoneill/FirePlay), part of the [Power ecosystem](https://github.com/The-Power-0). Not affiliated with Apple or Amazon.*
+*An independently maintained, GPL-3.0-licensed fork of [FirePlay](https://github.com/jimnoneill/FirePlay). Part of [The Power](https://github.com/The-Power-0) software family. Not affiliated with Apple or Amazon.*
 
-[Download](#download) · [Features](#features) · [Compatibility](#compatibility) · [Installation](#installation) · [Build](#build) · [Credits](#credits)
+[Download](#download) · [Features](#features) · [Now Playing](#now-playing) · [Multi-room](#multi-room-discovery) · [Home Assistant](#home-assistant--automations) · [Setup & compatibility](#compatibility)
 
 </div>
 
@@ -21,100 +21,190 @@
 
 ## Start here
 
-PowerCast is a standalone AirPlay receiver for Fire TV and compatible Android TV devices. Cast audio from your iPhone, with the title, artist, album and artwork filling the television. The background follows the dominant color of the cover, with automatically contrasting text.
+PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music player; PowerCast receives the audio and turns your television into a dedicated Now Playing screen. It runs standalone, without a separate Apple Music Android app, Home Assistant integration or cloud artwork service.
 
-No Apple Music Android APK, account login inside PowerCast, cloud artwork lookup, server, or Home Assistant integration is required to receive audio.
-
-## Features
-
-- **Now Playing:** song title, artist, album and cover art supplied by the AirPlay sender.
-- **Adaptive artwork color:** cover-art histogram sets the full-screen background; text adapts to light or dark covers.
-- **Native playback:** inherits FirePlay's UxPlay receiver, ALAC and AAudio path, and MediaCodec video path. No Flutter, web view, or metadata polling.
-- **Multi-room discovery:** a stable per-install receiver identity and a unique PowerCast name are advertised over mDNS.
-- **TV-first:** responsive landscape layout, large text, fallback mark for missing artwork, and Fire TV launcher icon and tile.
-- **Resource-conscious:** bounded image payloads, downsampled decoding on one background worker, stale artwork result rejection, and a lightweight UI.
-
-Metadata and artwork availability depends on the source app and AirPlay session; PowerCast does not invent missing song information or bypass protected content.
+| What you want to do | Where to start |
+| --- | --- |
+| Play Apple Music from an iPhone on your TV | [Download](#download) and follow [installation](#installation). |
+| See the album cover, track and artist on your TV | [Now Playing](#now-playing). |
+| Choose between several Fire TVs in your home | [Multi-room discovery](#multi-room-discovery). |
+| Add PowerCast to a Home Assistant dashboard | [Home Assistant actions](#home-assistant--automations). |
+| Verify your Fire TV is supported | [Compatibility](#compatibility). |
 
 ## Download
 
-See [GitHub Releases](https://github.com/The-Power-0/PowerCast/releases) for official signed APKs when published. The initial development version is **0.1.0-beta.1**. No official release is assumed to exist until a tested APK is published.
+**[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — official signed APKs will be published here.
 
-Development builds, when available, are attached to successful [Build and test workflow runs](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml). Debug signatures are not guaranteed to match signed releases.
+**Development status:** `0.1.0-beta.1`. No signed public release has been published yet. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+
+[![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
+
+<details>
+<summary><strong>APK formats, updates and release details</strong></summary>
+
+| Build | Purpose |
+| --- | --- |
+| **Official release** | `PowerCast-vX.Y.Z.apk` from GitHub Releases, when available. A release includes checksum verification and a persistent signing key. |
+| **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
+
+Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
+
+A matching package ID and signing certificate are required for an in-place update. A development APK may use a different signing key from an official release. If Android reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, uninstalling an existing PowerCast installation may be necessary and will delete its local app data.
+
+</details>
+
+## Features
+
+| | |
+| --- | --- |
+| **Native AirPlay playback** | Receive compatible sender audio using FirePlay's inherited UxPlay, ALAC and AAudio pipeline; no Flutter or WebView. |
+| **Now Playing** | Display the current song title, artist, album and cover art supplied by the sender. |
+| **Adaptive artwork color** | Derive the background from the cover's dominant color and automatically select contrasting text. |
+| **Multi-room discovery** | Independently advertised receiver names and stable per-install identities, so several PowerCast devices can coexist on the same LAN. |
+| **TV-first design** | Landscape layout, large readable track information, custom launcher tile and a branded fallback when artwork is unavailable. |
+| **Resource-conscious processing** | Bounded artwork payloads, downsampled decoding on a background worker, stale-result rejection and no continuous metadata polling. |
+| **Home Assistant ready** | Launch using an existing Android TV ADB integration. No dedicated Home Assistant service or updater is required. |
+| **Inherited video path** | Retains FirePlay's MediaCodec video and mirroring implementation; compatibility is sender- and device-dependent. |
+
+## Now Playing
+
+**See the music, not just the source app.**
+
+Start playback on your iPhone, select your PowerCast receiver in AirPlay, and keep controlling music from your phone. PowerCast displays the sender-provided track and album details; the background follows the current artwork's dominant color rather than being tied to the app's red branding.
+
+| Sender provides | PowerCast displays |
+| --- | --- |
+| Track metadata | Title, artist and album |
+| Cover artwork | Album cover and an artwork-derived background |
+| No cover artwork | PowerCast emblem and a fallback color |
+| No song metadata | Receiver state without invented track information |
+
+Artwork and metadata availability depend on the sending app and the AirPlay session. PowerCast does not scrape lyrics, use your streaming account credentials or query a third-party metadata database.
+
+<details>
+<summary><strong>How the native receiver handles updates</strong></summary>
+
+AirPlay's DMAP metadata and cover-art callbacks are surfaced from the inherited C/C++ receiver into the Kotlin interface. The app parses bounded metadata, decodes cover art on a background worker and computes its dominant color with a quantized histogram. The UI uses automatically contrasting text for dark or light covers.
+
+The receiver doesn't need to re-render a video background or periodically poll the sender. Real hardware testing is still needed to verify rapid track transitions, artwork arrival order and long-running performance.
+
+</details>
+
+<div align="center">
+
+**YOUR IPHONE** → **AIRPLAY OVER YOUR LAN** → **POWERCAST ON YOUR FIRE TV**
+
+</div>
+
+## Multi-room discovery
+
+Install PowerCast independently on each Fire TV. Each installation advertises a receiver name with a unique suffix, such as `PowerCast-XXXX`. Open the app on the television to identify the matching device in your phone's AirPlay list.
+
+- No shared central receiver server.
+- No duplicate default receiver identity across devices.
+- No automatic synchronization or room-to-room handoff claim: selecting multiple simultaneous AirPlay destinations depends on sender and protocol compatibility.
+
+PowerCast and FirePlay use the same receiver port (7000). They can have separate app IDs on the same Fire TV, but their receiver services must not run at the same time.
 
 ## Compatibility
 
-| Device | OS/API | ABI | Status |
-| --- | --- | --- | --- |
-| Fire TV Stick Lite (AFTSS) | Fire OS 7 / Android 9 (API 28) | armeabi-v7a | Targeted, hardware testing pending |
-| Fire TV Stick 4K Plus (AFTMA08C15) | Fire OS 8 / Android 11 (API 30) | armeabi-v7a | Targeted, hardware testing pending |
-| Compatible Android TV | API 28+ | arm64-v8a or armeabi-v7a | Build target, hardware testing pending |
+PowerCast targets **Fire OS 7 and Fire OS 8**, with Android 9 / API 28 as its minimum supported SDK.
 
-FirePlay's upstream receiver has been tested on Fire OS 7. PowerCast's new UI and full receiver behavior on these exact devices must be verified separately. Upstream video/mirroring is retained, but it is not a promise of support for every AirPlay sender or format. FairPlay DRM-protected video is not supported.
+| Device | Platform | Native ABI | Validation |
+| --- | --- | --- | --- |
+| Fire TV Stick Lite (AFTSS) | Fire OS 7 / Android 9 | ARMv7 | Build target; hardware validation pending |
+| Fire TV Stick 4K Plus (AFTMA08C15) | Fire OS 8 / Android 11 | ARMv7 | Build target; hardware validation pending |
+| Other compatible Android TV devices | Android 9+ | ARMv7 or ARM64 | Build target; hardware validation pending |
+
+FirePlay's existing receiver has been tested upstream on Fire OS 7, but PowerCast requires independent hardware testing. The native libraries, application ID, SDK floor and APK signature are checked by CI. That does not establish that every sender or playback format is supported. FairPlay DRM-protected video is not supported.
 
 ## Installation
 
-1. Ensure your Fire TV and iPhone are on the same network, with local multicast/mDNS traffic permitted.
-2. Stop or uninstall FirePlay or another receiver using port 7000 on the same device. PowerCast has a different app ID, but cannot share its receiver port.
-3. Enable ADB debugging and sideload the official APK.
+1. Put your iPhone and Fire TV on the same network, with local multicast/mDNS traffic permitted.
+2. Stop FirePlay or another receiver already using port 7000.
+3. Enable ADB debugging on the Fire TV, then sideload a compatible PowerCast APK.
+4. Open PowerCast once, note its receiver name and select that receiver from the AirPlay picker on the iPhone.
 
-```bash
+<details>
+<summary><strong>ADB installation and app launch</strong></summary>
+
+APK filenames below are examples; use the name of the signed release or development APK you actually downloaded.
+
+~~~bash
 adb connect <fire-tv-ip>:5555
-adb install -r PowerCast-v0.1.0-beta.1.apk
+adb install -r <powercast-apk>
 adb shell am start -n com.power.powercast/org.fireplay.MainActivity
-```
+~~~
 
-Open PowerCast once and note the receiver name shown on the TV. Open Music on the iPhone, tap AirPlay, and select the matching `PowerCast-XXXX` receiver. The suffix is generated per installation. Use the same steps for each Fire Stick.
+If Fire OS restricts launching a background activity automatically, open PowerCast manually from your launcher.
 
-### Home Assistant
+</details>
 
-PowerCast uses the application package `com.power.powercast` and its inherited Android activity namespace `org.fireplay`. Existing Android TV ADB integrations can launch the app:
+## Home Assistant & automations
 
-```yaml
+PowerCast works with the **existing Android TV ADB integration**. Use a dashboard button or automation to launch it when you want a music display.
+
+~~~yaml
 action: androidtv.adb_command
 target:
-  entity_id: media_player.living_room_fire_tv_stick_4k_plus
+  entity_id: media_player.your_fire_tv
 data:
   command: am start -n com.power.powercast/org.fireplay.MainActivity
-```
+~~~
 
-No automatic updater or Home Assistant custom component is required. Only add one if useful in your installation.
+| Identifier | Value |
+| --- | --- |
+| Application package | `com.power.powercast` |
+| Launch component | `com.power.powercast/org.fireplay.MainActivity` |
+| Receiver | Local AirPlay, port 7000 |
 
-## Build
+PowerCast receives music independently of Home Assistant. No new custom integration or automatic updater is required.
 
-The project retains the upstream native C/C++ receiver and Kotlin Android app. Build with JDK 17, Gradle 8.7, Android SDK 34, NDK 27.3.13750724, and CMake 3.22.1.
+## Development
 
-```bash
+The application retains FirePlay's native C/C++ receiver and Kotlin Android architecture.
+
+<details>
+<summary><strong>Build from source, tests and signing</strong></summary>
+
+Requirements: JDK 17, Gradle 8.7, Android SDK 34, NDK 27.3.13750724 and CMake 3.22.1.
+
+~~~bash
+git clone https://github.com/The-Power-0/PowerCast.git
+cd PowerCast
 bash scripts/test-metadata.sh
 bash scripts/fetch-openssl.sh
 gradle :app:assembleDebug --no-daemon
-```
+~~~
 
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions checks the application ID, minimum SDK, both native ABIs and APK signature.
+Debug output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-Official tags matching `vX.Y.Z` (including prerelease suffixes) use the persistent `PC_RELEASE_SIGNING` GitHub Actions secret, a JSON object with Base64 `keystore`, `password`, optional `key_password` and optional `alias` (defaults to `powercast`). Keep that key private and backed up. The release workflow refuses to overwrite a release and publishes verified checksums. It must be configured before publishing a signed release.
+The [build workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) runs JVM metadata and palette tests, compiles the APK, verifies both ABIs and validates the package, minimum Android SDK and signature. See [TESTING.md](docs/TESTING.md) for the physical-device test checklist.
 
-### Validation
+Official release tags must match the Gradle version. Releases use the repository's persistent `PC_RELEASE_SIGNING` secret and publish SHA-256 checksums. See [release documentation](docs/releasing.md) for the maintainer procedure. Never commit a signing key or password.
 
-See [device test checklist](docs/TESTING.md). The JVM metadata and palette tests exercise valid/invalid DMAP payloads, Unicode, incomplete updates, nesting bounds and dominant-color selection.
+</details>
 
-## Power ecosystem
+## The Power ecosystem
+
+PowerCast is the music receiver in the same Fire TV-focused software family.
 
 | Project | Purpose |
 | --- | --- |
-| [PowerPlay](https://github.com/The-Power-0/PowerPlay) | Native-TV-focused Plex playback |
-| [PowerLink](https://github.com/The-Power-0/PowerLink) | Home Assistant playback handoffs |
-| [PowerLauncher](https://github.com/The-Power-0/PowerLauncher) | Fire TV home screen |
-| [PowerCast](https://github.com/The-Power-0/PowerCast) | AirPlay audio and now-playing display |
+| [PowerPlay](https://github.com/The-Power-0/PowerPlay) | Plex playback, PowerShuffle and TV audio calibration. |
+| [PowerLink](https://github.com/The-Power-0/PowerLink) | Home Assistant companion for PowerPlay and room-to-room playback. |
+| [PowerLauncher](https://github.com/The-Power-0/PowerLauncher) | Native customizable Fire TV home screen. |
+| [PowerBackdrop](https://github.com/The-Power-0/PowerBackdrop) | Centralized wallpaper management in Home Assistant. |
+| **PowerCast** | Native AirPlay music receiver and artwork-driven Now Playing screen. |
 
-The editable, approved red Vinyl Cast logo is in [branding/powercast.svg](branding/powercast.svg). Raster launcher resources are derived from that vector.
+See [brand assets](branding/README.md) for the coordinated Vinyl Cast artwork and editable vector masters.
 
-## Credits
+## Credits & license
 
-PowerCast is based on [FirePlay](https://github.com/jimnoneill/FirePlay) by Jamey O'Neill. The native protocol is derived from [UxPlay](https://github.com/FDH2/UxPlay) under GPL-3.0. It also uses Apple's open-source [ALAC decoder](https://github.com/macosforge/alac), [libplist](https://github.com/libimobiledevice/libplist), [KDAB/android_openssl](https://github.com/KDAB/android_openssl), and [JmDNS](https://github.com/jmdns/jmdns). Their corresponding licensing and attribution remain intact in the source tree. Original FirePlay history remains available through Git.
+PowerCast is based on [FirePlay](https://github.com/jimnoneill/FirePlay) by Jamey O'Neill and contributors. The native receiver derives from [UxPlay](https://github.com/FDH2/UxPlay) and also uses Apple's open-source [ALAC decoder](https://github.com/macosforge/alac), [libplist](https://github.com/libimobiledevice/libplist), [KDAB/android_openssl](https://github.com/KDAB/android_openssl) and [JmDNS](https://github.com/jmdns/jmdns).
 
-PowerCast is an interoperability project, not an Apple or Amazon product. It is not intended to circumvent DRM.
+Original project history and third-party licensing remain in the repository. PowerCast is an independent interoperability project and does not attempt to circumvent DRM.
 
-## License
+Licensed under **GPL-3.0**. See [LICENSE](LICENSE).
 
-GPL-3.0. See [LICENSE](LICENSE).
+[Report an issue](https://github.com/The-Power-0/PowerCast/issues) · [View the changelog](CHANGELOG.md) · [View source](https://github.com/The-Power-0/PowerCast)
