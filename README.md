@@ -6,7 +6,7 @@
 
 **Music on Fire TV, cast from your iPhone — with album artwork, track information and a screen that takes on the color of your music.**
 
-[![Download](https://img.shields.io/badge/Download-Beta%20Builds-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
+[![Download](https://img.shields.io/badge/Download-0.9.0%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
 [![Now Playing](https://img.shields.io/badge/Feature-Now%20Playing-DC1734?style=for-the-badge)](#now-playing)
 [![Fire OS](https://img.shields.io/badge/Fire%20OS-7%20%2F%208-30303B?style=for-the-badge)](#compatibility)
 [![GPLv3](https://img.shields.io/badge/License-GPLv3-B81440?style=for-the-badge)](LICENSE)
@@ -33,9 +33,9 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 ## Download
 
-**[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — official signed APKs will be published here.
+**[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Development status:** `0.1.0-beta.1`. No signed public release has been published yet. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current beta:** `0.9.0-beta` (versionCode 900). This is the initial public beta series; physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -44,7 +44,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 | Build | Purpose |
 | --- | --- |
-| **Official release** | `PowerCast-vX.Y.Z.apk` from GitHub Releases, when available. A release includes checksum verification and a persistent signing key. |
+| **Official release** | `PowerCast-v0.9.0-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
 | **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
 
 Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
@@ -181,7 +181,7 @@ Debug output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 The [build workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) runs JVM metadata and palette tests, compiles the APK, verifies both ABIs and validates the package, minimum Android SDK and signature. See [TESTING.md](docs/TESTING.md) for the physical-device test checklist.
 
-Official release tags must match the Gradle version. Releases use the repository's persistent `PC_RELEASE_SIGNING` secret and publish SHA-256 checksums. See [release documentation](docs/releasing.md) for the maintainer procedure. Never commit a signing key or password.
+Official release tags must match the Gradle version. Maintainers can also dispatch the release workflow from `main` with the exact versionName. Releases use the repository's persistent `PC_RELEASE_SIGNING` secret and publish SHA-256 checksums. See [release documentation](docs/releasing.md) for the maintainer procedure. Never commit a signing key or password.
 
 </details>
 

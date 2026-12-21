@@ -1,6 +1,11 @@
 # PowerCast changelog
 
-## [0.1.0-beta.1]
+## [0.9.0-beta] — 2026-12-21
+
+- Initial public beta: universal, persistently signed ARMv7/ARM64 APK, with SHA-256 verification and versionCode 900.
+- Release automation supports a validated manual dispatch or exact version tag. Physical Fire TV testing is pending.
+
+## [0.1.0-beta.1] — development
 
 - Coordinate the PowerCast visual identity with the Power family: shared lightning bolt, electric-red vinyl mark, silver/red wordmark, navy README and Fire TV banners, and matching launcher/idle assets. Reorganize the README around downloads, features, controls, compatibility and setup.
 

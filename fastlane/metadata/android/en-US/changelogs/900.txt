@@ -1,0 +1,1 @@
+Initial public PowerCast beta. Native AirPlay audio, album cover and track details, adaptive artwork colors, unique receiver identities and red Power-family branding. Universal ARMv7/ARM64 APK (Android 9+). Physical device validation pending.
