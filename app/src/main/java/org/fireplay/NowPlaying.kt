@@ -34,8 +34,10 @@ object NowPlaying {
 
     fun receiverName(name: String) { main.post { emit(state.copy(receiver = name)) } }
     fun connected() { main.post {
-        artworkVersion++; worker.queue.clear(); lastArtwork = -1; lastTrack = -1
-        emit(State(connected = true, receiver = state.receiver))
+        if (!state.connected) {
+            artworkVersion++; worker.queue.clear(); lastArtwork = -1; lastTrack = -1
+            emit(State(connected = true, receiver = state.receiver))
+        }
     } }
     fun disconnected() { main.post {
         artworkVersion++; worker.queue.clear(); lastArtwork = -1; lastTrack = -1
@@ -46,6 +48,7 @@ object NowPlaying {
 
     fun metadata(bytes: ByteArray) {
         main.post {
+            if (!state.connected) return@post
             val md = DmapMetadata.parse(bytes) ?: return@post
             val changed = (md.title != null && md.title != state.title) ||
                 (md.artist != null && md.artist != state.artist) ||
@@ -67,7 +70,7 @@ object NowPlaying {
     }
 
     fun artwork(bytes: ByteArray) { main.post {
-        if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return@post
+        if (!state.connected || bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return@post
         lastArtwork = SystemClock.elapsedRealtime()
         val token = ++artworkVersion
         emit(state.copy(connected = true))

@@ -1,1 +1,1 @@
-Open-source AirPlay 2 receiver for Fire TV / Android TV.
+Native AirPlay music receiver with album artwork for Fire TV.

@@ -64,7 +64,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 addCategory(Intent.CATEGORY_LAUNCHER)
                 action = Intent.ACTION_MAIN
             }
-            ctx.startActivity(intent)
+            try {
+                ctx.startActivity(intent)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Fire OS blocked automatic launch; open PowerCast manually", e)
+            }
         }
         var appContext: android.content.Context? = null
         var instance: MainActivity? = null
