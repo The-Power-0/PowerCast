@@ -1,0 +1,1 @@
+Custom AirPlay room names, automatic Wi-Fi/Ethernet discovery recovery, receiver status, startup preferences, and optional DACP play/pause/skip controls. All six visualizer modes retained. Hardware validation pending.

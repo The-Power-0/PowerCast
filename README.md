@@ -6,7 +6,7 @@
 
 **Music on Fire TV, cast from your iPhone — with album artwork, track information and a screen that takes on the color of your music.**
 
-[![Download](https://img.shields.io/badge/Download-0.9.2%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
+[![Download](https://img.shields.io/badge/Download-0.9.3%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
 [![Now Playing](https://img.shields.io/badge/Feature-Now%20Playing-DC1734?style=for-the-badge)](#now-playing)
 [![Fire OS](https://img.shields.io/badge/Fire%20OS-7%20%2F%208-30303B?style=for-the-badge)](#compatibility)
 [![GPLv3](https://img.shields.io/badge/License-GPLv3-B81440?style=for-the-badge)](LICENSE)
@@ -35,7 +35,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 **[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Current beta:** `0.9.2-beta` (versionCode 902), featuring six display modes and native audio-reactive visualizations. Physical validation of the new visualizer is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current beta:** `0.9.3-beta` (versionCode 903), featuring configurable room names, automatic LAN discovery recovery, startup preferences and compatible-sender remote controls. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -44,7 +44,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 | Build | Purpose |
 | --- | --- |
-| **Official release** | `PowerCast-v0.9.2-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
+| **Official release** | `PowerCast-v0.9.3-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
 | **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
 
 Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
@@ -61,7 +61,7 @@ A matching package ID and signing certificate are required for an in-place updat
 | **Now Playing** | Display the current song title, artist, album and cover art supplied by the sender. |
 | **Adaptive artwork color** | Choose an album gradient, soft artwork or solid color background with configurable brightness and saturation (0.9.1). |
 | **Visualizer** | Six modes with live 24-band stereo FFT, album-palette glows, spinning vinyl and configurable reactivity/frame rate. |
-| **Multi-room discovery** | Independently advertised receiver names and stable per-install identities, so several PowerCast devices can coexist on the same LAN. |
+| **Multi-room discovery** | Custom room names, stable per-install identities and automatic LAN rediscovery when Wi-Fi/Ethernet changes. |
 | **TV-first design** | Landscape layout, large readable track information, custom launcher tile and a branded fallback when artwork is unavailable. |
 | **Resource-conscious processing** | Bounded artwork payloads, downsampled decoding on a background worker, stale-result rejection and no continuous metadata polling. |
 | **Home Assistant ready** | Launch using an existing Android TV ADB integration. No dedicated Home Assistant service or updater is required. |
@@ -84,7 +84,7 @@ Artwork and metadata availability depend on the sending app and the AirPlay sess
 
 ### Visualizer (0.9.2 beta)
 
-Open **Display settings → Visualization** using the TV remote. Classic preserves the 0.9.1 experience and existing preferences.
+Open **Settings → Visualization** using the TV remote. Classic preserves the 0.9.1 experience and existing preferences.
 
 | Mode | Experience |
 | --- | --- |
@@ -101,7 +101,7 @@ The visualizer uses a nonblocking bounded native PCM tap after successful output
 
 ### Display settings
 
-Open **Display settings** from the idle screen or Now Playing, or use Menu on your Fire TV remote. When minimal mode is enabled, press Select/OK or Menu to access settings again.
+Open **Settings** from the idle screen or Now Playing, or use Menu on your Fire TV remote. When minimal mode is enabled, press Select/OK or Menu to access settings again.
 
 - **Album gradient:** a multi-color background derived from the cover.
 - **Soft artwork:** a very small, filtered copy of the art fills the screen; no video or full-screen blur rendering.
@@ -126,7 +126,15 @@ The receiver doesn't need to re-render a video background or periodically poll t
 
 ## Multi-room discovery
 
-Install PowerCast independently on each Fire TV. Each installation advertises a receiver name with a unique suffix, such as `PowerCast-XXXX`. Open the app on the television to identify the matching device in your phone's AirPlay list.
+Install PowerCast independently on each Fire TV. Each installation advertises a receiver name with a unique suffix, such as `PowerCast-XXXX`. Open **Settings → Receiver settings → Receiver name** to choose a unique room name (e.g. PowerCast Living Room, PowerCast Bedroom or PowerCast Game Room). Saving or resetting the name restarts the receiver; the installation ID and pairing key are preserved.
+
+The foreground service monitors Wi-Fi and Ethernet link changes and rebuilds the advertisements and receiver when the LAN address changes. Temporary bind or discovery failures retry at 2, 4, 8, 16, 32 and then 60 second intervals. No constant network polling is needed when callbacks are available and discovery is healthy.
+
+**Start at boot / automatic recovery** controls boot, app-update and periodic WorkManager starts (15-minute best-effort fallback). **Open TV display when casting** controls automatic foreground activity launch without stopping the audio receiver. Both are on by default. Turning off automatic starts does not stop an already-running receiver. Fire OS can restrict background service or activity starts; open the app manually if needed.
+
+### Remote playback controls
+
+During audio playback, use the media buttons on a supported remote or **Settings → Playback controls** for previous track, play/pause and next track. These are best-effort DACP commands, only when the sender supplies credentials and advertises a matching IPv4 DACP service on the LAN. PowerCast validates the source IP and does not persist credentials or follow HTTP redirects. If the sender does not support this feature, continue controlling playback from the iPhone. Fire OS may intercept hardware media keys; the on-screen menu is an alternative. No sender auto-reconnection or multi-room audio sync is guaranteed.
 
 - No shared central receiver server.
 - No duplicate default receiver identity across devices.

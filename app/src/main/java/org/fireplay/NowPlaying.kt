@@ -18,6 +18,7 @@ object NowPlaying {
         val title: String = "", val artist: String = "", val album: String = "",
         val artwork: Bitmap? = null, val color: Int = 0xff200c16.toInt(),
         val receiver: String = "PowerCast",
+        val receiverStatus: String = "Starting receiver",
         val accent: Int = 0xff080e24.toInt(), val softArtwork: Bitmap? = null,
         val progress: PlaybackProgress? = null, val artworkDigest: ByteArray? = null
     )
@@ -37,15 +38,16 @@ object NowPlaying {
     private fun emit(value: State) { state = value; listener?.invoke(value) }
 
     fun receiverName(name: String) { main.post { emit(state.copy(receiver = name)) } }
+    fun receiverStatus(status: String) { main.post { emit(state.copy(receiverStatus = status)) } }
     fun connected() { main.post {
         if (!state.connected) {
             artworkVersion++; worker.queue.clear(); lastArtwork = -1; lastTrack = -1; lastProgress = -1
-            emit(State(connected = true, receiver = state.receiver))
+            emit(State(connected = true, receiver = state.receiver, receiverStatus = state.receiverStatus))
         }
     } }
     fun disconnected() { main.post {
         artworkVersion++; worker.queue.clear(); lastArtwork = -1; lastTrack = -1; lastProgress = -1
-        emit(State(receiver = state.receiver))
+        emit(State(receiver = state.receiver, receiverStatus = state.receiverStatus))
     } }
     fun videoStarted() { main.post { emit(state.copy(connected = true, video = true, progress = null)) } }
     fun videoEnded() { main.post { emit(state.copy(video = false)) } }

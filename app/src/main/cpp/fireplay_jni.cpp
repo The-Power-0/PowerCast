@@ -213,6 +213,37 @@ void cb_register_client(void *, const char *device_id, const char *pk_str, const
 bool cb_check_register(void *, const char *)                                   { return true; }
 const char *cb_passwd(void *, int *len)                                        { if (len) *len = 0; return nullptr; }
 void cb_export_dacp(void *, const char *, const char *)                        {}
+void cb_remote_peer(void *, const char *id, const char *token, const unsigned char *peer, int len) {
+    if (!id || !token || !peer || len != 4 || strlen(id) > 16 || strlen(token) > 20 ||
+        !g_jvm || !g_main_class) return;
+    // Validate ASCII before constructing JNI strings.
+    if (strspn(id, "0123456789abcdefABCDEF") != strlen(id) ||
+        strspn(token, "0123456789") != strlen(token)) return;
+    JNIEnv *env = nullptr;
+    bool attached = false;
+    if (g_jvm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        attached = true;
+    }
+    jmethodID callback = env->GetStaticMethodID(g_main_class, "onRemoteCredentials",
+        "(Ljava/lang/String;Ljava/lang/String;[B)V");
+    if (callback && !env->ExceptionCheck()) {
+        jstring jid = env->NewStringUTF(id);
+        jstring jtoken = env->NewStringUTF(token);
+        jbyteArray address = env->NewByteArray(len);
+        if (jid && jtoken && address && !env->ExceptionCheck()) {
+            env->SetByteArrayRegion(address, 0, len, reinterpret_cast<const jbyte *>(peer));
+            if (!env->ExceptionCheck()) env->CallStaticVoidMethod(g_main_class, callback, jid, jtoken, address);
+        }
+        if (jid) env->DeleteLocalRef(jid);
+        if (jtoken) env->DeleteLocalRef(jtoken);
+        if (address) env->DeleteLocalRef(address);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (attached) g_jvm->DetachCurrentThread();
+}
+void cb_remote_ended(void *) { notify_main("onRemoteEnded"); }
+
 int  cb_video_set_codec(void *, video_codec_t codec) {
     LOGI("video_codec=%d", codec);
     fireplay_video_set_codec(codec == VIDEO_CODEC_H265 ? 1 : 0);
@@ -283,6 +314,8 @@ Java_org_fireplay_MainActivity_nativeStart(JNIEnv *env, jclass, jstring jname, j
     cb.check_register = cb_check_register;
     cb.passwd = cb_passwd;
     cb.export_dacp = cb_export_dacp;
+    cb.remote_control_peer = cb_remote_peer;
+    cb.remote_control_ended = cb_remote_ended;
     cb.video_set_codec = cb_video_set_codec;
     cb.on_video_play = cb_on_video_play;
     cb.on_video_scrub = cb_on_video_scrub;
@@ -300,7 +333,7 @@ Java_org_fireplay_MainActivity_nativeStart(JNIEnv *env, jclass, jstring jname, j
     }
     LOGI("raop_init OK");
 
-    raop_set_log_level(g_raop, LOGGER_DEBUG);
+    raop_set_log_level(g_raop, LOGGER_INFO); // do not log sender RTSP headers or tokens
     raop_set_log_callback(g_raop, log_cb, nullptr);
     LOGI("logger wired");
 
@@ -332,6 +365,14 @@ Java_org_fireplay_MainActivity_nativeStart(JNIEnv *env, jclass, jstring jname, j
     LOGI("calling raop_init2");
     int r2 = raop_init2(g_raop, /*nohold=*/1, g_mac_str, g_keyfile);
     LOGI("raop_init2 rc=%d", r2);
+    if (r2 < 0) {
+        raop_destroy(g_raop);
+        g_raop = nullptr;
+        dnssd_destroy(g_dnssd);
+        g_dnssd = nullptr;
+        env->ReleaseStringUTFChars(jname, name);
+        return -3;
+    }
 
     /* Enable HLS so iPhone's GET / probe is accepted. Also set video lang so
        airplay_video_init can register the HLS player. */

@@ -33,7 +33,21 @@
 - [ ] Verify brightness/saturation/reactivity/frame rate persist separately on each device; test Party with the Govee HDMI Sync Box.
 - [ ] Listen for stutters or dropouts during rapid mode changes, prolonged playback and video casts. Confirm 0.9.1 can upgrade without losing receiver identity.
 
+## 0.9.3 receiver smoke tests
+- [ ] Rename each of the three sticks using Settings → Receiver settings; verify distinct advertised names, stable pairing identity across upgrades, default reset and invalid name rejection.
+- [ ] Toggle automatic startup off/on; verify boot/app upgrade/periodic fallback respects the preference. Toggle auto-open off/on, then cast with app hidden; confirm audio remains available.
+- [ ] Test boot before DHCP, Wi-Fi loss/rejoin, DHCP IP change, Ethernet/Wi-Fi transition and no-internet LAN. Verify truthful waiting/retrying/ready status and restored mDNS without manual restart.
+- [ ] Occupy port 7000 with another receiver and then release it. Verify backoff and recovery without rapid retries or UI lockup.
+- [ ] With a DACP-capable sender, test media keys and Settings → Playback controls; confirm actual sender playback changes. With unsupported and IPv6-only senders, verify failure feedback and phone controls still work.
+- [ ] Connect/disconnect rapidly, switch sender, rename during playback and repeat network changes; confirm no stale token or service, no duplicate advertisements, and no crashes.
+- [ ] Verify receiver has no recurring discovery work on a healthy LAN and existing 0.9.2 display preferences remain unchanged.
+
+Automated receiver tests validate default/name bounds, retry intervals, DACP token/command validation and exact-peer address checks. Native/Android compilation does not validate physical multicast behavior or sender control support.
+
 ## Known limitations
+- Network recovery restores receiver availability and discovery; AirPlay senders must decide whether to reconnect. A network switch or rename can interrupt the stream.
+- Playback controls require compatible sender-side DACP over IPv4 on the local network. Fire OS may intercept remote media buttons or restrict automatic starts; use the on-screen menu or manually open the receiver when necessary.
+
 - Sender-provided DMAP and artwork packets do not carry a common track ID in this implementation.
   Cover art received immediately before a metadata change is paired using a short time window.
   Very rapid skips or reordered packets require hardware testing.

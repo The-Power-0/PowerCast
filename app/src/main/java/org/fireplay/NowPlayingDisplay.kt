@@ -13,6 +13,9 @@ import android.graphics.drawable.TransitionDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import android.widget.EditText
+import android.widget.Toast
+import android.text.InputType
 import android.widget.ProgressBar
 import android.widget.TextView
 import java.util.Locale
@@ -322,8 +325,9 @@ class NowPlayingDisplay(private val activity: Activity) {
             "Brightness · ${brightness}%", "Saturation · ${saturation}%",
             "Reactivity · ${intensity}%", "Visualizer frame rate · ${fps} FPS",
             "Minimal interface · ${if (minimal) "On" else "Off"}",
-            "Transitions · ${if (transitions) "On" else "Off"}", "Reset display defaults")
-        dialog = AlertDialog.Builder(activity).setTitle("PowerCast display")
+            "Transitions · ${if (transitions) "On" else "Off"}", "Reset display defaults",
+            "Receiver settings", "Playback controls")
+        dialog = AlertDialog.Builder(activity).setTitle("PowerCast settings")
             .setItems(menu) { _, which ->
                 when (which) {
                     0 -> choose("Visualization", Mode.values().map { it.label }.toTypedArray(), mode.ordinal) {
@@ -354,7 +358,66 @@ class NowPlayingDisplay(private val activity: Activity) {
                         style=0; brightness=75; saturation=100
                         minimal=false; transitions=true; applySettings()
                     }
+                    9 -> receiverSettings()
+                    10 -> playbackSettings()
                 }
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun receiverSettings() {
+        val p = ReceiverPreferences.prefs(activity)
+        val options = arrayOf("Receiver name · ${ReceiverPreferences.name(activity)}",
+            "Start at boot / automatic recovery · ${if (ReceiverPreferences.autoStart(activity)) "On" else "Off"}",
+            "Open TV display when casting · ${if (ReceiverPreferences.autoOpen(activity)) "On" else "Off"}")
+        dialog = AlertDialog.Builder(activity).setTitle("Receiver settings")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> editReceiverName()
+                    1 -> {
+                        p.edit().putBoolean(ReceiverPreferences.AUTO_START, !ReceiverPreferences.autoStart(activity)).apply()
+                        ReceiverPreferences.schedule(activity)
+                        Toast.makeText(activity, "Applies to future automatic starts", Toast.LENGTH_SHORT).show()
+                        receiverSettings()
+                    }
+                    2 -> {
+                        p.edit().putBoolean(ReceiverPreferences.AUTO_OPEN, !ReceiverPreferences.autoOpen(activity)).apply()
+                        receiverSettings()
+                    }
+                }
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun editReceiverName() {
+        val p = ReceiverPreferences.prefs(activity)
+        val input = EditText(activity).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            setSingleLine(true)
+            setText(ReceiverPreferences.name(activity))
+            selectAll()
+        }
+        val d = AlertDialog.Builder(activity).setTitle("AirPlay receiver name")
+            .setMessage("Choose a room name. Saving or resetting restarts the receiver and may disconnect playback.")
+            .setView(input).setNegativeButton("Cancel", null)
+            .setNeutralButton("Default") { _, _ -> p.edit().remove(ReceiverPreferences.NAME).apply() }
+            .setPositiveButton("Save", null).create()
+        dialog = d
+        d.show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val name = ReceiverPolicy.customName(input.text.toString())
+            if (name == null) input.error = "Enter a name up to 50 UTF-8 bytes, without dots, backslashes or emoji."
+            else { p.edit().putString(ReceiverPreferences.NAME, name).apply(); d.dismiss() }
+        }
+    }
+
+    private fun playbackSettings() {
+        if (!state.connected || state.video || !RemotePlayback.available()) {
+            Toast.makeText(activity, "Sender remote control unavailable", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val commands = arrayOf("previtem", "playpause", "nextitem")
+        dialog = AlertDialog.Builder(activity).setTitle("Playback controls")
+            .setItems(arrayOf("Previous track", "Play / pause", "Next track")) { _, which ->
+                (activity as MainActivity).sendPlaybackCommand(commands[which])
             }.setNegativeButton("Close", null).show()
     }
 
