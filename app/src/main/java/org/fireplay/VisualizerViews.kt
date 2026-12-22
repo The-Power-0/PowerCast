@@ -121,7 +121,7 @@ class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context
         paint.style=Paint.Style.FILL; paint.shader=null; paint.color=0xff111217.toInt()
         c.drawCircle(cx,cy,r,paint)
         paint.style=Paint.Style.STROKE; paint.strokeWidth=(r*0.006f).coerceAtLeast(1f)
-        for (i in 0.0.12) {
+        for (i in 0..12) {
             paint.color=if (i%3==0) 0xff383940.toInt() else 0xff24252b.toInt()
             c.drawCircle(cx,cy,r*(0.43f+i*0.042f),paint)
         }
