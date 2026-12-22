@@ -1,5 +1,13 @@
 # PowerCast changelog
 
+## [0.9.6-beta] — 2026-12-22
+
+- Visualizer 2.0: display-synchronized frame scheduling up to 60 FPS; separate bounded audio analysis from smooth UI animation. Manual 15/24/30/45/60 FPS and adaptive Auto with conservative rate fallback/recovery.
+- Party mode now animates only a thick edge-to-edge rectangular ring for HDMI ambient lighting. Album cover and track details are centered inside the dark interior.
+- Upgrade Spectrum with cached gradient bars, held peaks and reflections; Atmosphere with smooth drifting color fields; Vinyl with cached fine grooves, light reflections and natural acceleration/coast-down.
+- Keep the existing visualizer timing history, all six modes, receiver settings and audio processing. Stop frame callbacks when idle/hidden, preserve saved frame rates, and default new/reset settings to Auto.
+- Add host pacing, display cap, adaptive fallback and recovery, geometry, peak decay and frame-rate-independent motion tests. Physical Fire TV/Govee testing remains pending.
+
 ## [0.9.5-beta] — 2026-12-22
 
 - Add optional adaptive, Pro Logic-compatible stereo music enhancement with Original stereo, Natural, Music, Concert and Cinema profiles and three intensity levels.

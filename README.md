@@ -6,7 +6,7 @@
 
 **Music on Fire TV, cast from your iPhone — with album artwork, track information and a screen that takes on the color of your music.**
 
-[![Download](https://img.shields.io/badge/Download-0.9.5%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
+[![Download](https://img.shields.io/badge/Download-0.9.6%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
 [![Now Playing](https://img.shields.io/badge/Feature-Now%20Playing-DC1734?style=for-the-badge)](#now-playing)
 [![Fire OS](https://img.shields.io/badge/Fire%20OS-7%20%2F%208-30303B?style=for-the-badge)](#compatibility)
 [![GPLv3](https://img.shields.io/badge/License-GPLv3-B81440?style=for-the-badge)](LICENSE)
@@ -35,7 +35,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 **[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Current beta:** `0.9.5-beta` (versionCode 905), featuring optional adaptive stereo-matrix music enhancement for legacy Pro Logic receivers, alongside the resilient native audio writer and visualizer improvements from 0.9.4. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current beta:** `0.9.6-beta` (versionCode 906), featuring Visualizer 2.0 with display-synchronized rendering up to 60 FPS, adaptive frame pacing, upgraded visual styles, and a reactive Party perimeter with centered artwork and song information. Spatial audio and the resilient native audio writer remain available. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -44,7 +44,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 | Build | Purpose |
 | --- | --- |
-| **Official release** | `PowerCast-v0.9.5-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
+| **Official release** | `PowerCast-v0.9.6-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
 | **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
 
 Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
@@ -89,15 +89,17 @@ Open **Settings → Visualization** using the TV remote. Classic preserves the 0
 | Mode | Experience |
 | --- | --- |
 | Classic | Static artwork, metadata and selected background |
-| Atmosphere | Slow ambient artwork colors, gently responsive to audio |
-| Vinyl | Rotating album-art record (33⅓ RPM while packets arrive) |
-| Spectrum | 24 live audio frequency bands alongside track information |
+| Atmosphere | Layered, smoothly drifting artwork-colored gradients |
+| Vinyl | Fine cached grooves, specular highlights and rotating album-art label; natural acceleration to 33⅓ RPM and coast-down |
+| Spectrum | 24 gradient frequency bars with peak hold, soft reflections and track information |
 | Night | Compact, low-brightness artwork and metadata, no animation |
-| Party | Full-screen palette glows driven by bass transients, energy and slow motion |
+| Party | Thick, animated rectangular color perimeter reaching all HDMI picture edges, black center with album cover and song details |
 
-Use Menu or Select/OK in Party or minimal mode to reopen settings. The 15/24/30 FPS setting (24 default) and 25/50/100/150% reactivity controls persist per device. Start with 15 FPS on a Fire TV Stick Lite. The beat cue is an approximate bass-energy onset, not a tempo tracker. Audio-output buffering, display timing and HDMI lighting processing affect visual sync.
+Use Menu or Select/OK in Party or minimal mode to reopen settings. **Settings → Visualizer frame rate** offers Auto (up to 60 FPS), 15, 24, 30, 45 and 60 FPS. Auto is the default for new installations/reset; previously saved frame rates are preserved. Existing users can select Auto or 60 FPS manually. Auto lowers the drawing target after sustained missed display callbacks and raises it gradually under stable conditions; the settings show the current target while a reactive mode is active, not a measured panel refresh or actual presentation FPS. A display below 60 Hz caps the target. 24/45 FPS on 60 Hz use fractional vsync cadence. The 25/50/100/150% reactivity controls persist per device. Start with Auto on all sticks and choose 30/24 FPS if needed. The beat cue is an approximate bass-energy onset, not a tempo tracker. Audio-output buffering, display timing and HDMI lighting processing affect visual sync.
 
-The visualizer uses a nonblocking bounded native PCM tap after successful output writes. In 0.9.4, one packed 1024-point complex FFT replaces two independent channel FFTs while preserving stereo power, including opposite-phase signals. Atmosphere/Party skip the 24 band conversions; Vinyl needs only an activity signal and performs no FFT. Static modes and hidden/video screens disable analysis; reactive modes settle and reduce sampling to 5 Hz when no new audio arrives.
+Party uses a rectangular ring approximately 14% of the picture's shorter dimension, with colors inspired by artwork (vivid fallback for dark or monochrome art). It reaches the outermost pixels for HDMI light boxes such as Govee. The center is reserved for album art, title, artist and album; the settings button and timeline are hidden, and Menu/Select reopen settings. No external Govee integration or control is required.
+
+The visualizer uses a nonblocking bounded native PCM tap after successful output writes. In 0.9.4, one packed 1024-point complex FFT replaces two independent channel FFTs while preserving stereo power, including opposite-phase signals. Atmosphere/Party skip the 24 band conversions; Vinyl needs only an activity signal and performs no FFT. Visualizer 2.0 keeps analysis on the bounded background worker (at most 30 Hz, Vinyl at most 20 Hz) and renders independently using Android Choreographer, smoothing between measurements at the target display cadence. Analysis lowers with the renderer target, and only the latest due audio measurement is consumed; there is no render backlog. Static modes and hidden/video screens disable analysis and frame callbacks; reactive modes settle, stop invalidating the screen, and reduce sampling to 5 Hz when no new audio arrives. Cached gradient shaders and a bounded vinyl bitmap avoid per-frame allocations. Actual Fire TV rendering throughput, GPU/thermal load, Govee response and perceived synchronization require physical testing.
 
 ### Spatial audio (0.9.5 beta)
 

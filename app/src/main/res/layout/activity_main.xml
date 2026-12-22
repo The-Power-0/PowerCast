@@ -33,6 +33,10 @@
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:visibility="gone" android:importantForAccessibility="no" />
 
+        <org.fireplay.PartyRingVisualizerView android:id="@+id/party_visualizer"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:visibility="gone" android:importantForAccessibility="no" />
+
         <LinearLayout android:id="@+id/playback_content"
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:orientation="vertical" android:paddingStart="42dp" android:paddingEnd="42dp"

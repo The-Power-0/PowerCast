@@ -5,26 +5,29 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.view.Choreographer
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Lifecycle-owned native spectrum sampler. One bounded outstanding UI update;
- * no FFT on main/audio threads and no worker while hidden or in static modes.
+ * Audio analysis on a bounded worker; main-thread drawing is paced by display
+ * vsync, not FFT completion. No queued frame backlog or idle render loop.
  */
 class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
 
-    fun configure(enabled: Boolean, fps: Int, analysis: Int, autoSync: Boolean, offsetMs: Int) {
+    fun configure(enabled: Boolean, fps: Int, analysis: Int, autoSync: Boolean, offsetMs: Int, displayHz: Float) {
         if (!enabled) { stop(); return }
-        val rate = fps.coerceIn(15, 30)
+        val rate = if (fps == 0) 0 else fps.coerceIn(15, 60)
         val existing = session
         if (existing != null && existing.rate == rate && existing.analysis == analysis &&
-            existing.autoSync == autoSync && existing.offsetMs == offsetMs) return
+            existing.autoSync == autoSync && existing.offsetMs == offsetMs && existing.displayHz == displayHz) return
         stop()
         MainActivity.nativeVisualizerEnable(true)
-        Session(rate, analysis, autoSync, offsetMs).also { session = it; it.start() }
+        Session(rate, analysis, autoSync, offsetMs, displayHz).also { session = it; it.start() }
     }
+
+    fun renderTarget(): Int? = session?.targetRate()
 
     fun stop() {
         val old = session ?: return
@@ -33,35 +36,66 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
         old.stop()
     }
 
-    private inner class Session(val rate: Int, val analysis: Int,
-                                val autoSync: Boolean, val offsetMs: Int) {
+    private inner class Session(val rate: Int, val analysis: Int, val autoSync: Boolean,
+                                val offsetMs: Int, val displayHz: Float) {
         private val thread = HandlerThread("PowerCast-visualizer", Process.THREAD_PRIORITY_BACKGROUND)
         private lateinit var worker: Handler
         private val alive = AtomicBoolean(true)
-        private val posted = AtomicBoolean(false)
+        private val choreographer = Choreographer.getInstance()
+        private val pacer = VisualizerPacer(rate, displayHz)
+        @Volatile private var effectiveRate = pacer.rate()
+        fun targetRate() = effectiveRate
         private val work = FloatArray(VisualizerDynamics.VALUES)
         private val captured = FloatArray(VisualizerDynamics.VALUES)
         private val history = VisualizerDelay()
         private var epoch = -1L
         private val latest = FloatArray(VisualizerDynamics.VALUES)
         private val display = FloatArray(VisualizerDynamics.VALUES)
+        // All shared render state is protected by this short monitor.
+        private var playing = false
+        private var renderNeeded = false
+        private var rendering = false
+        private var sequence = 0L
+        private var renderedSequence = -1L
         private var lastData = -1000L
         private var quietSince = -1L
         private var settled = false
-        private var receiving = false
-        private var time = 0L
-        private val delivery = Runnable {
-            posted.set(false)
-            if (alive.get() && session === this) {
-                val frameReceiving: Boolean
-                val frameTime: Long
+        private val frame = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!alive.get() || session !== this@Session) return
+                var fresh: Boolean
+                var keep: Boolean
                 synchronized(latest) {
-                    latest.copyInto(display)
-                    frameReceiving = receiving
-                    frameTime = time
+                    if (renderedSequence != sequence) {
+                        latest.copyInto(display)
+                        renderedSequence = sequence
+                    }
+                    fresh = playing
+                    keep = renderNeeded
+                    if (!keep) rendering = false
                 }
-                onFrame(display, frameReceiving, frameTime)
+                // Use elapsedRealtime for the same monotonic time base as the
+                // worker's output-delay history. Vsync controls cadence only.
+                val due = pacer.frame(frameTimeNanos)
+                effectiveRate = pacer.rate()
+                if (due || !keep) onFrame(display, fresh, SystemClock.elapsedRealtime())
+                if (keep) choreographer.postFrameCallback(this)
+                else pacer.sleep()
             }
+        }
+        private val wakeRenderer = Runnable {
+            if (alive.get() && session === this) choreographer.postFrameCallback(frame)
+        }
+        private fun publish(fresh: Boolean, keep: Boolean) {
+            var wake = false
+            synchronized(latest) {
+                work.copyInto(latest)
+                playing = fresh
+                renderNeeded = keep
+                sequence++
+                if (!rendering && keep) { rendering = true; wake = true }
+            }
+            if (wake && alive.get()) main.post(wakeRenderer)
         }
         private val pump = object : Runnable {
             override fun run() {
@@ -78,8 +112,6 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
                     settled = false
                 }
                 if (MainActivity.nativeVisualizerRead(captured, analysis)) {
-                    // Native data is sampled only from PCM accepted by AAudio.
-                    // Compensate estimated queued output time plus a user trim.
                     val after = MainActivity.nativeVisualizerTiming()
                     if ((after ushr 32) == epoch) {
                         val estimate = ((after and 0xffffffffL).toInt() - 1).coerceIn(0, 1000)
@@ -97,31 +129,23 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
                     }
                 }
                 if (history.poll(start, work)) lastData = start
-                // A missed read/try-lock is not silence; tolerate brief gaps,
-                // then decay the display and stop the record when packets stop.
                 val fresh = start - lastData <= 150
                 if (fresh) {
                     quietSince = -1L
                     settled = false
                 } else {
                     work.fill(0f)
-                    if (quietSince < 0) quietSince=start
+                    if (quietSince < 0) quietSince = start
                 }
-                // Decay smoothly when audio stops, then stop UI invalidation
-                // and reduce polling to 5Hz until another decoded window arrives.
-                val quietFor = if (quietSince < 0) 0L else start-quietSince
+                val quietFor = if (quietSince < 0) 0L else start - quietSince
                 if (!settled) {
-                    synchronized(latest) {
-                        work.copyInto(latest)
-                        receiving = fresh
-                        time = start
-                    }
-                    if (posted.compareAndSet(false, true)) main.post(delivery)
-                    if (quietFor >= 1500) settled=true
+                    val keep = quietFor < 1500
+                    publish(fresh, keep)
+                    settled = !keep
                 }
-                val period = if (settled) 200L else 1000L/rate
+                val period = if (settled) 200L else 1000L / VisualizerPacer.analysisRate(effectiveRate, analysis)
                 if (alive.get()) worker.postDelayed(this,
-                    (period - (SystemClock.elapsedRealtime()-start)).coerceAtLeast(1))
+                    (period - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(1))
             }
         }
         fun start() {
@@ -132,7 +156,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
         fun stop() {
             alive.set(false)
             worker.removeCallbacks(pump)
-            main.removeCallbacks(delivery)
+            main.removeCallbacks(wakeRenderer)
+            choreographer.removeFrameCallback(frame)
             thread.quitSafely()
         }
     }

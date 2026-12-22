@@ -66,6 +66,16 @@ Automated receiver tests validate default/name bounds, retry intervals, DACP tok
 
 The host passive sum/difference projection measures encoded cues; it is not a model of the Pioneer's active steering or a substitute for physical listening. Quantify perceived loudness and compensate at the receiver for comparisons; exact mono sum does not imply exact stereo loudness.
 
+## 0.9.6 Visualizer 2.0 smoke tests
+- [ ] Upgrade over 0.9.5: existing saved FPS, audio/spatial settings, receiver identity and artwork persist. New/reset preferences choose Auto.
+- [ ] Select each 15/24/30/45/60 FPS setting and Auto; measure real frame presentation on 4K Plus and both Lites during Spectrum, Atmosphere, Vinyl and Party. The settings target is not a measured FPS; inspect frame timing (e.g. adb dumpsys gfxinfo) and CPU/thermal/AAudio diagnostics.
+- [ ] Test sustained rendering contention and recovery in Auto, then idle for several seconds; no continuous redraw after settling, no backlog or stuck render when casting resumes.
+- [ ] Party on 720p/1080p/4K and differing display densities: ring reaches each picture edge, corners fill, center remains dark and artwork/title/artist/album fit for long titles. Confirm Govee reacts strongly; test brightness/saturation/reactivity including dark art and black/white art. Menu/Select must reopen settings.
+- [ ] Cycle Party/Classic/Night/Spectrum/Vinyl/Atmosphere; layout, title alignment, artwork sizing and progress controls restore correctly outside Party. Verify DPAD focus and metadata changes.
+- [ ] Spectrum bars and peak markers respond to real bands, not generated animation; reflections stay subtle. Vinyl rotates near 33⅓ RPM when steady, coasts to a stop on pause, caches disc texture and recovers on new art. Atmosphere and Party stay smooth through phase wrap.
+- [ ] Verify AAudio output-delay estimate/user trim remains functional during seeking, rapid track changes, Home, video/mirroring, standby and long playback with PowerBackdrop and PowerLauncher active. Compare PCM drops, XRuns and recoveries before/after enabling 60 FPS.
+- [ ] Physical layout/readability, achieved frame rate, Govee behavior and subjective quality are pending until tested on the actual TV/lighting chain.
+
 ## Known limitations
 - Audio recovery retries local AAudio output, not sender reconnection. Overflow/failed writes can lose audio; bounded buffering prevents unbounded stale playback. The fake backend validates software control flow, not Fire OS hardware behavior.
 - Visualizer delay is an estimate of AAudio presentation, not measured acoustic/HDMI latency; progress still derives from received RTP timestamps. AAC must decode to compatible stereo PCM16 / 44.1 kHz.

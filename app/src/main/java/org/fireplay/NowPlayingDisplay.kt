@@ -13,6 +13,7 @@ import android.graphics.drawable.TransitionDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.EditText
 import android.widget.Toast
 import android.text.InputType
@@ -28,17 +29,18 @@ class NowPlayingDisplay(private val activity: Activity) {
     }
     private val container = activity.findViewById<View>(R.id.now_playing)
     private val header = activity.findViewById<View>(R.id.playback_header)
-    private val body = activity.findViewById<View>(R.id.playback_body)
+    private val body = activity.findViewById<LinearLayout>(R.id.playback_body)
     private val cover = activity.findViewById<ImageView>(R.id.cover)
     private val coverFrame = activity.findViewById<View>(R.id.cover_frame)
-    private val content = activity.findViewById<View>(R.id.playback_content)
+    private val content = activity.findViewById<LinearLayout>(R.id.playback_content)
     private val ambient = activity.findViewById<AmbientVisualizerView>(R.id.ambient_visualizer)
+    private val partyRing = activity.findViewById<PartyRingVisualizerView>(R.id.party_visualizer)
     private val spectrum = activity.findViewById<SpectrumVisualizerView>(R.id.spectrum_visualizer)
     private val vinyl = activity.findViewById<VinylVisualizerView>(R.id.vinyl_visualizer)
     private val title = activity.findViewById<TextView>(R.id.song_title)
     private val artist = activity.findViewById<TextView>(R.id.song_artist)
     private val album = activity.findViewById<TextView>(R.id.song_album)
-    private val details = activity.findViewById<View>(R.id.track_details)
+    private val details = activity.findViewById<LinearLayout>(R.id.track_details)
     private val panel = activity.findViewById<View>(R.id.progress_panel)
     private val bar = activity.findViewById<ProgressBar>(R.id.song_progress)
     private val elapsed = activity.findViewById<TextView>(R.id.song_elapsed)
@@ -51,7 +53,9 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var transitions = prefs.getBoolean("transitions", true)
     private var mode = Mode.values().firstOrNull { it.name == prefs.getString("visualizer_mode", "CLASSIC") }
         ?: Mode.CLASSIC
-    private var fps = prefs.getInt("visualizer_fps", 24).let { if (it in listOf(15,24,30)) it else 24 }
+    private val frameRates = intArrayOf(0,15,24,30,45,60)
+    private var fps = prefs.getInt("visualizer_fps", 0).let { if (it in frameRates) it else 0 }
+    private fun rateLabel(rate: Int) = if (rate == 0) "Auto (up to 60 FPS)" else "$rate FPS"
     private var intensity = prefs.getInt("visualizer_intensity", 100).coerceIn(25,150)
     private var autoSync = prefs.getBoolean("visualizer_auto_sync", true)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
@@ -59,7 +63,8 @@ class NowPlayingDisplay(private val activity: Activity) {
     private val visualizer = VisualizerController { samples, receiving, time ->
         dynamics.update(samples, receiving, time, intensity/100f)
         when (mode) {
-            Mode.ATMOSPHERE, Mode.PARTY -> ambient.frame(dynamics)
+            Mode.ATMOSPHERE -> ambient.frame(dynamics)
+            Mode.PARTY -> partyRing.frame(dynamics)
             Mode.VINYL -> vinyl.frame(dynamics)
             Mode.SPECTRUM -> spectrum.frame(dynamics)
             else -> Unit
@@ -76,6 +81,11 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var displayedPosition = 0L
     private var finishBackground: Runnable? = null
     private var finishCover: Runnable? = null
+    private val originalPadding = intArrayOf(content.paddingStart, content.paddingTop, content.paddingEnd, content.paddingBottom)
+    private val originalDetailsMargin = (details.layoutParams as LinearLayout.LayoutParams).marginStart
+    private var partyLayout = false
+    private fun dp(value: Int) = (value * activity.resources.displayMetrics.density + .5f).toInt()
+
 
     // One tick per second only while a known timeline is visible.
     private val tick = object : Runnable {
@@ -90,6 +100,9 @@ class NowPlayingDisplay(private val activity: Activity) {
         body.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             resizeCover(r-l,b-t)
         }
+        container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (partyLayout) applyInsets()
+        }
         activity.findViewById<View>(R.id.playing_settings).setOnClickListener { settings() }
         activity.findViewById<View>(R.id.idle_settings).setOnClickListener { settings() }
     }
@@ -97,9 +110,40 @@ class NowPlayingDisplay(private val activity: Activity) {
     private fun resizeCover(w: Int = body.width, h: Int = body.height) {
         val heightPercent = if (mode == Mode.NIGHT) 52 else 87
         val widthPercent = if (mode == Mode.NIGHT) 23 else 37
-        val size = minOf(h*heightPercent/100,w*widthPercent/100)
+        val size = if (partyLayout) VisualizerGeometry.partyCover(w,h)
+            else minOf(h*heightPercent/100,w*widthPercent/100)
         if (size > 0 && (coverFrame.layoutParams.width != size || coverFrame.layoutParams.height != size))
             coverFrame.layoutParams = coverFrame.layoutParams.apply { width=size; height=size }
+    }
+
+    private fun applyInsets() {
+        val t = if (partyLayout) VisualizerGeometry.partyRing(container.width,container.height) + dp(14) else 0
+        val start = if (partyLayout) t else originalPadding[0]
+        val top = if (partyLayout) t else originalPadding[1]
+        val end = if (partyLayout) t else originalPadding[2]
+        val bottom = if (partyLayout) t else originalPadding[3]
+        if (content.paddingStart != start || content.paddingTop != top ||
+            content.paddingEnd != end || content.paddingBottom != bottom)
+            content.setPaddingRelative(start,top,end,bottom)
+    }
+
+    private fun setPartyLayout(party: Boolean) {
+        if (partyLayout == party) return
+        partyLayout = party
+        body.orientation = if (party) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        body.gravity = if (party) Gravity.CENTER else Gravity.CENTER_VERTICAL
+        val lp = details.layoutParams as LinearLayout.LayoutParams
+        lp.width = if (party) LinearLayout.LayoutParams.MATCH_PARENT else 0
+        lp.weight = if (party) 0f else 1f
+        lp.marginStart = if (party) 0 else originalDetailsMargin
+        lp.topMargin = if (party) dp(12) else 0
+        details.layoutParams = lp
+        details.gravity = if (party) Gravity.CENTER_HORIZONTAL else Gravity.START
+        for (view in arrayOf(title,artist,album)) view.gravity = if (party) Gravity.CENTER else Gravity.START
+        artist.maxLines = if (party) 1 else 2
+        album.maxLines = if (party) 1 else 2
+        applyInsets()
+        resizeCover()
     }
 
     private fun showProgress() = !minimal && mode != Mode.NIGHT && mode != Mode.PARTY
@@ -107,22 +151,25 @@ class NowPlayingDisplay(private val activity: Activity) {
     private fun stopVisualizer() {
         visualizer.stop()
         dynamics.reset()
-        ambient.frame(dynamics); spectrum.frame(dynamics); vinyl.frame(dynamics)
+        ambient.frame(dynamics); partyRing.frame(dynamics); spectrum.frame(dynamics); vinyl.frame(dynamics)
     }
 
     private fun updateMode(force: Boolean, themeChanged: Boolean, artChanged: Boolean) {
         val party = mode == Mode.PARTY
         val night = mode == Mode.NIGHT
         val vinylMode = mode == Mode.VINYL
-        val ambientMode = mode == Mode.ATMOSPHERE || party
-        content.visibility = if (party) View.GONE else View.VISIBLE
+        val ambientMode = mode == Mode.ATMOSPHERE
+        content.visibility = View.VISIBLE
+        setPartyLayout(party)
         header.visibility = if (party || minimal) View.GONE else View.VISIBLE
         cover.visibility = if (vinylMode) View.GONE else View.VISIBLE
         vinyl.visibility = if (vinylMode) View.VISIBLE else View.GONE
         ambient.visibility = if (ambientMode) View.VISIBLE else View.GONE
+        partyRing.visibility = if (party) View.VISIBLE else View.GONE
         spectrum.visibility = if (mode == Mode.SPECTRUM) View.VISIBLE else View.GONE
         if (force || themeChanged) {
-            if (ambientMode) ambient.theme(state.color,state.accent,brightness,saturation,party)
+            if (ambientMode) ambient.theme(state.color,state.accent,brightness,saturation)
+            if (party) partyRing.theme(state.color,state.accent,brightness,saturation)
             if (mode == Mode.SPECTRUM) spectrum.theme(state.color,state.accent,brightness,saturation)
         }
         if (vinylMode && (force || artChanged || themeChanged)) vinyl.artwork(state.artwork,state.accent)
@@ -139,7 +186,8 @@ class NowPlayingDisplay(private val activity: Activity) {
             Mode.ATMOSPHERE, Mode.PARTY -> 1
             else -> 0
         }
-        visualizer.configure(active && visible && mode.reactive, fps, analysis, autoSync, syncOffset)
+        visualizer.configure(active && visible && mode.reactive, fps, analysis, autoSync, syncOffset,
+            activity.windowManager.defaultDisplay.refreshRate)
     }
 
     fun resume() {
@@ -203,6 +251,7 @@ class NowPlayingDisplay(private val activity: Activity) {
             title.text = song
             // Keep two lines even for unusually long titles; no ticker or marquee.
             title.textSize = when {
+                mode == Mode.PARTY -> if (song.length > 55) 21f else 27f
                 mode == Mode.SPECTRUM && song.length > 50 -> 24f
                 mode == Mode.SPECTRUM -> 31f
                 song.length > 90 -> 25f
@@ -211,8 +260,8 @@ class NowPlayingDisplay(private val activity: Activity) {
                 else -> 38f
             }
             artist.text = value.artist
-            artist.textSize = if (mode == Mode.SPECTRUM) 19f else 24f
-            album.textSize = if (mode == Mode.SPECTRUM) 15f else 18f
+            artist.textSize = when (mode) { Mode.PARTY -> 17f; Mode.SPECTRUM -> 19f; else -> 24f }
+            album.textSize = when (mode) { Mode.PARTY -> 14f; Mode.SPECTRUM -> 15f; else -> 18f }
             artist.visibility = if (value.artist.isBlank()) View.GONE else View.VISIBLE
             album.text = value.album
             album.visibility = if (value.album.isBlank()) View.GONE else View.VISIBLE
@@ -331,9 +380,10 @@ class NowPlayingDisplay(private val activity: Activity) {
     fun settings() {
         if (state.video || !active || dialog?.isShowing == true) return
         val styles = arrayOf("Album gradient", "Soft artwork", "Solid color")
+        val target = visualizer.renderTarget()?.let { " · target ${it} FPS" } ?: ""
         val menu = arrayOf("Visualization · ${mode.label}", "Background · ${styles[style]}",
             "Brightness · ${brightness}%", "Saturation · ${saturation}%",
-            "Reactivity · ${intensity}%", "Visualizer frame rate · ${fps} FPS",
+            "Reactivity · ${intensity}%", "Visualizer frame rate · ${rateLabel(fps)}$target",
             "Minimal interface · ${if (minimal) "On" else "Off"}",
             "Transitions · ${if (transitions) "On" else "Off"}", "Reset display defaults",
             "Receiver settings", "Playback controls", "Audio & performance")
@@ -357,14 +407,14 @@ class NowPlayingDisplay(private val activity: Activity) {
                         choose("Audio reactivity",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(intensity)) { intensity=levels[it] }
                     }
                     5 -> {
-                        val rates=intArrayOf(15,24,30)
-                        choose("Visualizer frame rate",rates.map { "${it} FPS" }.toTypedArray(),rates.indexOf(fps)) { fps=rates[it] }
+                        choose("Visualizer frame rate",frameRates.map { rateLabel(it) }.toTypedArray(),
+                            frameRates.indexOf(fps)) { fps=frameRates[it] }
                     }
                     6 -> { minimal=!minimal; applySettings() }
                     7 -> { transitions=!transitions; applySettings() }
                     8 -> {
                         stopVisualizer()
-                        mode=Mode.CLASSIC; fps=24; intensity=100
+                        mode=Mode.CLASSIC; fps=0; intensity=100
                         autoSync=true; syncOffset=0
                         style=0; brightness=75; saturation=100
                         minimal=false; transitions=true; applySettings()
