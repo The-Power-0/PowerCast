@@ -108,7 +108,10 @@ void cb_conn_feedback(void *)                                                  {
 void cb_conn_reset   (void *, int reason)                                      { LOGI("conn_reset reason=%d", reason); }
 void cb_video_reset  (void *, reset_type_t)                                    {}
 void cb_conn_teardown(void *, bool *t96, bool *t110)                           { if (t96) *t96 = false; if (t110) *t110 = false; }
-void cb_audio_flush(void *) { reset_audio_clock(); }
+void cb_audio_flush(void *) {
+    reset_audio_clock();
+    fireplay_audio_flush();
+}
 void cb_video_flush  (void *)                                                  {}
 double cb_audio_set_client_volume(void *)                                      { return -30.0; }
 void cb_audio_set_volume(void *, float)                                        {}
@@ -395,6 +398,7 @@ Java_org_fireplay_MainActivity_nativeStop(JNIEnv *, jclass) {
     reset_audio_clock();
     if (g_raop) { raop_stop_httpd(g_raop); raop_destroy(g_raop); g_raop = nullptr; }
     if (g_dnssd) { dnssd_destroy(g_dnssd); g_dnssd = nullptr; }
+    fireplay_audio_shutdown();
     fireplay_video_shutdown();
     g_logger = nullptr;
 }
@@ -405,12 +409,36 @@ Java_org_fireplay_MainActivity_nativeVisualizerEnable(JNIEnv *, jclass, jboolean
 }
 
 JNIEXPORT jboolean JNICALL
-Java_org_fireplay_MainActivity_nativeVisualizerRead(JNIEnv *env, jclass, jfloatArray values) {
+Java_org_fireplay_MainActivity_nativeVisualizerRead(JNIEnv *env, jclass, jfloatArray values, jint analysis) {
     if (!values || env->GetArrayLength(values) != PC_VIS_VALUES) return JNI_FALSE;
     float result[PC_VIS_VALUES];
-    if (!powercast_visualizer_read(result)) return JNI_FALSE;
+    if (!powercast_visualizer_read(result, analysis)) return JNI_FALSE;
     env->SetFloatArrayRegion(values, 0, PC_VIS_VALUES, result);
     return JNI_TRUE;
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_fireplay_MainActivity_nativeVisualizerTiming(JNIEnv *, jclass) {
+    const uint64_t epoch = powercast_visualizer_epoch();
+    // Low 32 bits: delay milliseconds, +1 so unknown maps to zero.
+    const uint32_t ms = static_cast<uint32_t>(fireplay_audio_delay_ms() + 1);
+    return static_cast<jlong>((epoch << 32) | ms);
+}
+
+JNIEXPORT void JNICALL
+Java_org_fireplay_MainActivity_nativeSetAudioProfile(JNIEnv *, jclass, jint profile) {
+    fireplay_audio_set_profile(profile);
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_org_fireplay_MainActivity_nativeAudioStats(JNIEnv *env, jclass) {
+    int64_t stats[PC_AUDIO_STATS]{};
+    fireplay_audio_stats(stats);
+    jlong values[PC_AUDIO_STATS]{};
+    for (int i=0; i<PC_AUDIO_STATS; ++i) values[i] = static_cast<jlong>(stats[i]);
+    jlongArray array = env->NewLongArray(PC_AUDIO_STATS);
+    if (array) env->SetLongArrayRegion(array, 0, PC_AUDIO_STATS, values);
+    return array;
 }
 
 JNIEXPORT jlong JNICALL

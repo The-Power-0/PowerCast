@@ -1,8 +1,7 @@
-// FirePlay audio renderer.
-//   - Music app (ct=2 ALAC): decoded by Apple ALAC, pushed to AAudio.
-//   - Photos/Video (ct=8 AAC-ELD): decoded by Android MediaCodec, pushed to AAudio.
-
+// PowerCast audio renderer. ALAC and AAC-ELD decode on their existing threads;
+// the bounded PCM queue isolates RTP and MediaCodec from blocking AAudio I/O.
 #include "audio_renderer_aaudio.h"
+#include "audio_buffer.h"
 #include "visualizer.h"
 #include <ALACDecoder.h>
 #include <ALACBitUtilities.h>
@@ -11,191 +10,506 @@
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
-#include <vector>
-#include <cstring>
+#include <time.h>
 
-#define TAG "FirePlay-audio"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  TAG, __VA_ARGS__)
-#define LOGW(...) __android_log_print(ANDROID_LOG_WARN,  TAG, __VA_ARGS__)
+#define TAG "PowerCast-audio"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 namespace {
-
-constexpr int kSampleRate = 44100;
-constexpr int kChannels   = 2;
-constexpr int kBitDepth   = 16;
+using namespace pc_audio;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+constexpr int kChannels = 2;
 constexpr int kAlacFrameSize = 352;
+constexpr int kChunk = 512;
+constexpr int kWriteTimeoutNs = 20 * 1000 * 1000;
+constexpr int kMaxEncodedBytes = 65536;
 
-ALACDecoder *g_alac = nullptr;
-AAudioStream *g_stream = nullptr;
-std::mutex g_lock;
-std::vector<uint8_t> g_pcm_buf;
+// Codec/control lock is never acquired by the sink or AAC drain. The short
+// queue lock protects copies and state only; never hold it over platform I/O.
+std::mutex control, queue_lock;
+std::condition_variable wake;
+PcmRing<QUEUE_FRAMES> queue;
+std::thread writer;
+bool active = false; // control lock
+bool stopping = false; // queue lock
+uint32_t generation = 1; // queue lock
+int kind = 0; // control lock: 2 ALAC / 8 AAC
+bool mirror = false; // queue lock
+Clock::time_point last_pcm{};
+ALACDecoder *alac = nullptr;
+// Retain the inherited oversized decoder scratch allowance, with fixed storage.
+std::array<uint8_t, kAlacFrameSize * kChannels * sizeof(int16_t) * 4> pcm{};
+AMediaCodec *aac = nullptr;
+bool aac_started = false;
+std::thread aac_drain;
+std::atomic<bool> aac_run{false};
+int64_t aac_pts_frames = 0; // control lock
+unsigned aac_failures = 0; // control lock
+Clock::time_point aac_retry{};
 
-/* AAC ELD MediaCodec decoder. */
-AMediaCodec *g_aac = nullptr;
-bool g_aac_started = false;
-std::thread g_aac_drain;
-std::atomic<bool> g_aac_drain_run{false};
+std::atomic<int> profile{BALANCED}, output_state{IDLE}, sink_buffer{0}, delay{-1}, queued{0};
+std::atomic<uint32_t> xruns{0}, recoveries{0}, drops{0}, short_writes{0},
+    output_errors{0}, decoder_errors{0}, input_drops{0};
 
 const uint8_t kAlacCookie[] = {
-    0x00, 0x00, 0x01, 0x60, 0x00, 0x10, 0x28, 0x0a,
-    0x0e, 0x02, 0x00, 0xff, 0x00, 0x00, 0x10, 0x00,
-    0x00, 0x02, 0x80, 0x00, 0x00, 0x00, 0xac, 0x44,
+    0x00,0x00,0x01,0x60,0x00,0x10,0x28,0x0a,
+    0x0e,0x02,0x00,0xff,0x00,0x00,0x10,0x00,
+    0x00,0x02,0x00,0x00,0x00,0x00,0xac,0x44,
 };
 
-bool open_aaudio() {
-    AAudioStreamBuilder *b = nullptr;
-    if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return false;
-    AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT);
-    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
-    AAudioStreamBuilder_setSampleRate(b, kSampleRate);
-    AAudioStreamBuilder_setChannelCount(b, kChannels);
-    AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
-    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_NONE);
-    AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_MEDIA);
-    AAudioStreamBuilder_setBufferCapacityInFrames(b, kSampleRate);
-    aaudio_result_t r = AAudioStreamBuilder_openStream(b, &g_stream);
-    AAudioStreamBuilder_delete(b);
-    if (r != AAUDIO_OK) { LOGE("openStream %d", r); return false; }
-    AAudioStream_setBufferSizeInFrames(g_stream, kSampleRate / 4);
-    if (AAudioStream_requestStart(g_stream) != AAUDIO_OK) { LOGE("requestStart"); return false; }
-    LOGI("AAudio opened: %d Hz, %d ch", kSampleRate, kChannels);
-    return true;
-}
+struct Sink {
+    // All stream calls are made by the same writer thread, including close.
+    AAudioStream *stream = nullptr;
+    int burst = 0, capacity = 0, base = 0, buffer = 0, last_xruns = 0;
+    bool is_mirror = false;
+    Clock::time_point last_check{}, last_growth{}, last_write{}, last_delay{};
 
-void open_alac() {
-    g_alac = new ALACDecoder();
-    if (g_alac->Init((void *)kAlacCookie, sizeof(kAlacCookie)) != 0) {
-        LOGE("ALAC init failed"); delete g_alac; g_alac = nullptr;
-    } else {
-        LOGI("ALAC ready");
+    void close() {
+        if (stream) {
+            AAudioStream_requestStop(stream);
+            AAudioStream_close(stream);
+            stream = nullptr;
+        }
+        sink_buffer.store(0);
+        delay.store(-1);
     }
+    bool open(bool for_mirror) {
+        is_mirror = for_mirror;
+        AAudioStreamBuilder *builder = nullptr;
+        if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK || !builder) return false;
+        AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
+        AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+        AAudioStreamBuilder_setSampleRate(builder, RATE);
+        AAudioStreamBuilder_setChannelCount(builder, kChannels);
+        AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_SHARED);
+        AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_NONE);
+        AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_MEDIA);
+        AAudioStreamBuilder_setBufferCapacityInFrames(builder, RATE);
+        const auto result = AAudioStreamBuilder_openStream(builder, &stream);
+        AAudioStreamBuilder_delete(builder);
+        if (result != AAUDIO_OK || !stream) { LOGW("openStream: %d", result); close(); return false; }
+        if (AAudioStream_getFormat(stream) != AAUDIO_FORMAT_PCM_I16 ||
+            AAudioStream_getSampleRate(stream) != RATE ||
+            AAudioStream_getChannelCount(stream) != kChannels) {
+            LOGE("Incompatible AAudio output format"); close(); return false;
+        }
+        burst = AAudioStream_getFramesPerBurst(stream);
+        capacity = AAudioStream_getBufferCapacityInFrames(stream);
+        base = base_frames(profile.load(), is_mirror, burst, capacity);
+        const int chosen = AAudioStream_setBufferSizeInFrames(stream, base);
+        buffer = chosen > 0 ? chosen : AAudioStream_getBufferSizeInFrames(stream);
+        if (AAudioStream_requestStart(stream) != AAUDIO_OK) {
+            LOGW("AAudio start failed"); close(); return false;
+        }
+        sink_buffer.store(std::max(0, buffer));
+        last_xruns = std::max(0, AAudioStream_getXRunCount(stream));
+        last_check = last_growth = last_write = Clock::now();
+        last_delay = Clock::time_point{};
+        LOGI("AAudio ready: %d Hz stereo, buffer=%d burst=%d capacity=%d", RATE, buffer, burst, capacity);
+        return true;
+    }
+
+    void after_write() {
+        const auto now = Clock::now();
+        // Timing only while audio flows: 10Hz for a visible reactive mode,
+        // 1Hz for on-demand diagnostics when the visualizer is disabled.
+        const auto timing_period = powercast_visualizer_is_enabled() ? 100ms : 1000ms;
+        if (now - last_delay >= timing_period) {
+            last_delay = now;
+            const int64_t written = AAudioStream_getFramesWritten(stream);
+            int64_t position = 0, time_ns = 0;
+            int ms = -1;
+            struct timespec ts{};
+            if (AAudioStream_getTimestamp(stream, CLOCK_MONOTONIC, &position, &time_ns) == AAUDIO_OK &&
+                clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+                ms = timestamp_delay_ms(written, position, time_ns,
+                    static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec);
+            }
+            if (ms < 0) ms = delay_ms(written, AAudioStream_getFramesRead(stream));
+            delay.store(ms);
+        }
+        // Ignore XRuns during intentional idle gaps / initial restart when
+        // tuning. The platform count is still informational in diagnostics.
+        const bool gap = now - last_write > 250ms;
+        last_write = now;
+        if (gap || now - last_check >= 1s) {
+            last_check = now;
+            const int current = AAudioStream_getXRunCount(stream);
+            if (current < 0) return; // unsupported on some devices
+            const int increase = current >= last_xruns ? current - last_xruns : 0;
+            last_xruns = current;
+            if (increase) xruns.fetch_add(static_cast<uint32_t>(increase));
+            if (gap) { last_growth = now; return; }
+            if (is_mirror) return; // keep the existing A/V buffer policy.
+            int target = buffer;
+            if (increase > 0) {
+                target = grown_frames(buffer, burst, capacity);
+                last_growth = now;
+            } else if (now - last_growth >= 30s) {
+                target = shrunk_frames(buffer, base, burst);
+                last_growth = now;
+            }
+            if (target > 0 && target != buffer) {
+                const int applied = AAudioStream_setBufferSizeInFrames(stream, target);
+                if (applied > 0) { buffer = applied; sink_buffer.store(applied); }
+            }
+        }
+    }
+};
+
+void discard_pending_locked() {
+    drops.fetch_add(static_cast<uint32_t>(queue.clear()));
+    queued.store(0);
 }
 
-void aac_drain() {
-    int rendered = 0;
-    bool visualizer_format_ok = true; // The existing decoder requests PCM16 stereo / 44.1 kHz.
-    while (g_aac_drain_run.load()) {
-        AMediaCodecBufferInfo info;
-        ssize_t idx = AMediaCodec_dequeueOutputBuffer(g_aac, &info, 10 * 1000);
+void output_loop() {
+    Sink sink;
+    uint32_t seen = 0;
+    unsigned failures = 0;
+    auto retry_at = Clock::time_point{};
+    std::array<int16_t, kChunk * kChannels> block{};
+    for (;;) {
+        bool mode;
+        {
+            std::unique_lock<std::mutex> lock(queue_lock);
+            if (stopping) break;
+            if (seen != generation) {
+                seen = generation;
+                failures = 0; retry_at = Clock::time_point{};
+                lock.unlock();
+                sink.close();
+                output_state.store(IDLE);
+                powercast_visualizer_reset();
+                continue;
+            }
+            if (!queue.size()) {
+                if (sink.stream) {
+                    // No artificial prebuffer or periodic wake when stopped.
+                    if (wake.wait_for(lock, 5s, [&]{ return stopping || generation != seen || queue.size(); }))
+                        continue;
+                    lock.unlock();
+                    sink.close();
+                    output_state.store(IDLE);
+                    powercast_visualizer_reset();
+                } else {
+                    wake.wait(lock, [&]{ return stopping || generation != seen || queue.size(); });
+                }
+                continue;
+            }
+            if (!sink.stream && Clock::now() < retry_at) {
+                wake.wait_until(lock, retry_at, [&]{ return stopping || generation != seen; });
+                continue;
+            }
+            // Never play a stale backlog after a long outage or pause.
+            if (!sink.stream && Clock::now() - last_pcm > 750ms) {
+                discard_pending_locked();
+                output_state.store(IDLE);
+                powercast_visualizer_reset();
+                continue;
+            }
+            mode = mirror;
+        }
+        if (!sink.stream) {
+            output_state.store(failures ? RECOVERING : OPENING);
+            if (!sink.open(mode)) {
+                output_errors.fetch_add(1);
+                ++failures;
+                retry_at = Clock::now() + std::chrono::milliseconds(retry_ms(failures));
+                output_state.store(RECOVERING);
+                continue;
+            }
+            // Treat reopening as successful only after real PCM is accepted.
+            output_state.store(failures ? RECOVERING : RUNNING);
+        }
+
+        int frames;
+        {
+            std::lock_guard<std::mutex> lock(queue_lock);
+            if (stopping || seen != generation) continue;
+            frames = static_cast<int>(queue.pop(block.data(), kChunk));
+            queued.store(static_cast<int>(queue.size()));
+        }
+        if (!frames) continue;
+        WriteProgress progress(frames);
+        for (;;) {
+            {
+                std::lock_guard<std::mutex> lock(queue_lock);
+                if (stopping || seen != generation) break;
+            }
+            const int remaining = frames - progress.offset;
+            const auto raw = AAudioStream_write(sink.stream, block.data() + progress.offset * kChannels,
+                remaining, kWriteTimeoutNs);
+            const int result = raw == AAUDIO_ERROR_TIMEOUT ? 0 : raw;
+            if (result > 0 && result <= remaining) {
+                if (failures) {
+                    recoveries.fetch_add(1);
+                    failures = 0;
+                    output_state.store(RUNNING);
+                }
+                if (result < remaining) short_writes.fetch_add(1);
+                // Only accepted samples feed the effect; no producer-side wait.
+                powercast_visualizer_push(block.data() + progress.offset * kChannels, result);
+                sink.after_write();
+            }
+            const auto action = progress.accept(result);
+            if (action == WriteProgress::COMPLETE) break;
+            if (action == WriteProgress::RECOVER) {
+                output_errors.fetch_add(1);
+                drops.fetch_add(static_cast<uint32_t>(frames - progress.offset));
+                LOGW("Audio output stalled/disconnected (%d); reopening", result);
+                sink.close();
+                powercast_visualizer_reset();
+                output_state.store(RECOVERING);
+                ++failures;
+                retry_at = Clock::now() + std::chrono::milliseconds(retry_ms(failures));
+                break;
+            }
+            if (!result) std::this_thread::sleep_for(2ms);
+        }
+    }
+    sink.close();
+    output_state.store(IDLE);
+}
+
+void enqueue(const void *samples, int frames) {
+    if (!samples || frames <= 0) return;
+    size_t discarded;
+    {
+        std::lock_guard<std::mutex> lock(queue_lock);
+        if (stopping) return;
+        discarded = queue.push(samples, static_cast<size_t>(frames));
+        queued.store(static_cast<int>(queue.size()));
+        last_pcm = Clock::now();
+    }
+    if (discarded) {
+        drops.fetch_add(static_cast<uint32_t>(discarded));
+        powercast_visualizer_reset();
+    }
+    wake.notify_one();
+}
+
+void start_writer() {
+    // Only called under control lock, when decoded audio is about to arrive.
+    if (!writer.joinable()) writer = std::thread(output_loop);
+}
+
+void stop_aac() {
+    aac_run.store(false);
+    if (aac_drain.joinable()) aac_drain.join();
+    if (aac) {
+        if (aac_started) AMediaCodec_stop(aac);
+        AMediaCodec_delete(aac);
+    }
+    aac = nullptr;
+    aac_started = false;
+    aac_pts_frames = 0;
+}
+
+void drain_aac() {
+    bool compatible = true; // Decoder requested PCM16 stereo / 44.1 kHz.
+    while (aac_run.load()) {
+        AMediaCodecBufferInfo info{};
+        const ssize_t idx = AMediaCodec_dequeueOutputBuffer(aac, &info, 50000);
         if (idx >= 0) {
             size_t cap = 0;
-            uint8_t *out = AMediaCodec_getOutputBuffer(g_aac, idx, &cap);
-            if (out && info.size > 0 && g_stream) {
-                int frames = info.size / (kChannels * sizeof(int16_t));
-                const auto written = AAudioStream_write(g_stream, out + info.offset, frames, 100 * 1000 * 1000LL);
-                if (visualizer_format_ok && written > 0 && info.offset >= 0 &&
-                    static_cast<size_t>(info.offset) <= cap &&
-                    static_cast<size_t>(written) <= (cap - static_cast<size_t>(info.offset)) / 4) {
-                    powercast_visualizer_push(out + info.offset, written);
-                }
-                rendered++;
-                if (rendered <= 3 || rendered % 200 == 0)
-                    LOGI("aac out#%d size=%d frames=%d", rendered, info.size, frames);
-            }
-            AMediaCodec_releaseOutputBuffer(g_aac, idx, false);
+            const uint8_t *out = AMediaCodec_getOutputBuffer(aac, idx, &cap);
+            if (compatible && out && info.offset >= 0 && info.size > 0 &&
+                static_cast<size_t>(info.offset) <= cap &&
+                static_cast<size_t>(info.size) <= cap - static_cast<size_t>(info.offset) &&
+                info.size % 4 == 0 && aac_run.load()) {
+                enqueue(out + info.offset, info.size / 4);
+            } else if (info.size > 0 && aac_run.load()) decoder_errors.fetch_add(1);
+            AMediaCodec_releaseOutputBuffer(aac, idx, false);
         } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
-            AMediaFormat *f = AMediaCodec_getOutputFormat(g_aac);
-            LOGI("aac out format: %s", AMediaFormat_toString(f));
-            int32_t rate=kSampleRate, channels=kChannels, pcm_encoding=2;
-            AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_SAMPLE_RATE, &rate);
-            AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &channels);
-            AMediaFormat_getInt32(f, "pcm-encoding", &pcm_encoding);
-            visualizer_format_ok = rate == kSampleRate && channels == kChannels && pcm_encoding == 2;
-            powercast_visualizer_reset();
-            AMediaFormat_delete(f);
+            AMediaFormat *format = AMediaCodec_getOutputFormat(aac);
+            if (format) {
+                int32_t rate = RATE, channels = kChannels, encoding = 2;
+                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_SAMPLE_RATE, &rate);
+                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &channels);
+                AMediaFormat_getInt32(format, "pcm-encoding", &encoding);
+                compatible = rate == RATE && channels == kChannels && encoding == 2;
+                LOGI("AAC output format: %s", AMediaFormat_toString(format));
+                AMediaFormat_delete(format);
+            }
+        } else if (idx != AMEDIACODEC_INFO_TRY_AGAIN_LATER &&
+                   idx != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
+            decoder_errors.fetch_add(1);
+            aac_run.store(false); // next input recreates the decoder
         }
     }
 }
 
-bool open_aac_eld() {
-    g_aac = AMediaCodec_createDecoderByType("audio/mp4a-latm");
-    if (!g_aac) { LOGE("create aac decoder failed"); return false; }
-    AMediaFormat *fmt = AMediaFormat_new();
-    AMediaFormat_setString(fmt, AMEDIAFORMAT_KEY_MIME, "audio/mp4a-latm");
-    AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_SAMPLE_RATE, kSampleRate);
-    AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_CHANNEL_COUNT, kChannels);
-    AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_AAC_PROFILE, 39);  // AAC_OBJECT_ELD
-    /* AudioSpecificConfig for AAC ELD 44.1kHz stereo:
-       AOT escape(11111) + (39-32)=7 (000111) + SRI 4 (0100) + ChCfg 2 (0010)
-       = 1111 1000 1110 1000 0100 0010 = 0xF8 0xE8 0x42 */
-    /* From UxPlay GStreamer caps: codec_data=f8e85000 for AAC-ELD 44.1kHz/2ch. */
-    static const uint8_t csd[] = { 0xF8, 0xE8, 0x50, 0x00 };
-    AMediaFormat_setBuffer(fmt, "csd-0", (void *)csd, sizeof(csd));
-    media_status_t s = AMediaCodec_configure(g_aac, fmt, nullptr, nullptr, 0);
-    AMediaFormat_delete(fmt);
-    if (s != AMEDIA_OK) { LOGE("aac configure %d", s); return false; }
-    if (AMediaCodec_start(g_aac) != AMEDIA_OK) { LOGE("aac start"); return false; }
-    g_aac_started = true;
-    g_aac_drain_run = true;
-    g_aac_drain = std::thread(aac_drain);
-    LOGI("AAC-ELD decoder started");
+bool open_aac() {
+    aac = AMediaCodec_createDecoderByType("audio/mp4a-latm");
+    if (!aac) return false;
+    AMediaFormat *format = AMediaFormat_new();
+    if (!format) { stop_aac(); return false; }
+    AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, "audio/mp4a-latm");
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_SAMPLE_RATE, RATE);
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, kChannels);
+    AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_AAC_PROFILE, 39);
+    static const uint8_t csd[] = {0xF8,0xE8,0x50,0x00};
+    AMediaFormat_setBuffer(format, "csd-0", const_cast<uint8_t *>(csd), sizeof(csd));
+    const auto configured = AMediaCodec_configure(aac, format, nullptr, nullptr, 0);
+    AMediaFormat_delete(format);
+    if (configured != AMEDIA_OK || AMediaCodec_start(aac) != AMEDIA_OK) {
+        stop_aac(); return false;
+    }
+    aac_started = true;
+    aac_run.store(true);
+    aac_drain = std::thread(drain_aac);
     return true;
 }
 
-void close_aac_eld() {
-    g_aac_drain_run = false;
-    if (g_aac_drain.joinable()) g_aac_drain.join();
-    if (g_aac) {
-        if (g_aac_started) AMediaCodec_stop(g_aac);
-        AMediaCodec_delete(g_aac);
-        g_aac = nullptr;
-        g_aac_started = false;
+void reset_queue(bool for_mirror) {
+    {
+        std::lock_guard<std::mutex> lock(queue_lock);
+        // Intentional seek/flush drops are not reported as device failures.
+        queue.clear();
+        queued.store(0);
+        mirror = for_mirror;
+        ++generation;
+        delay.store(-1);
     }
+    powercast_visualizer_reset();
+    wake.notify_one();
 }
 
+void switch_codec(int next) {
+    if (kind == next) return;
+    stop_aac();
+    delete alac; alac = nullptr;
+    kind = next;
+    aac_failures = 0;
+    aac_retry = Clock::time_point{};
+    reset_queue(next == 8);
+}
 } // namespace
 
 void fireplay_audio_init() {
-    std::lock_guard<std::mutex> g(g_lock);
-    if (!g_alac)   open_alac();
-    if (!g_stream) open_aaudio();
-    g_pcm_buf.assign(kAlacFrameSize * kChannels * sizeof(int16_t) * 4, 0);
+    std::lock_guard<std::mutex> lock(control);
+    if (active) return;
+    active = true;
+    kind = 0;
+    aac_failures = 0;
+    aac_retry = Clock::time_point{};
+    {
+        std::lock_guard<std::mutex> q(queue_lock);
+        stopping = false;
+        queue.clear();
+        queued.store(0);
+        ++generation;
+    }
+    // No audio threads, decoder or output device until real audio arrives.
+    xruns.store(0); recoveries.store(0); drops.store(0); short_writes.store(0);
+    output_errors.store(0); decoder_errors.store(0); input_drops.store(0);
 }
 
 void fireplay_audio_shutdown() {
-    std::lock_guard<std::mutex> g(g_lock);
-    close_aac_eld();
-    if (g_stream) {
-        AAudioStream_requestStop(g_stream);
-        AAudioStream_close(g_stream);
-        g_stream = nullptr;
+    std::lock_guard<std::mutex> lock(control);
+    active = false;
+    stop_aac();
+    delete alac; alac = nullptr;
+    kind = 0;
+    {
+        std::lock_guard<std::mutex> q(queue_lock);
+        stopping = true;
+        queue.clear();
+        queued.store(0);
+        ++generation;
     }
-    if (g_alac) { delete g_alac; g_alac = nullptr; }
+    wake.notify_one();
+    if (writer.joinable()) writer.join();
+    powercast_visualizer_reset();
 }
 
-void fireplay_audio_push_alac(const uint8_t *encoded, int encoded_len) {
-    std::lock_guard<std::mutex> g(g_lock);
-    if (!g_alac || !g_stream || encoded_len <= 0) return;
+void fireplay_audio_flush() {
+    std::lock_guard<std::mutex> lock(control);
+    if (!active) return;
+    // Recreate AAC on the next packet so pre-seek buffered decoder output
+    // cannot leak into the new hardware stream.
+    stop_aac();
+    aac_failures = 0;
+    aac_retry = Clock::time_point{};
+    reset_queue(kind == 8);
+}
+
+void fireplay_audio_push_alac(const uint8_t *encoded, int length) {
+    if (!encoded || length <= 0 || length > kMaxEncodedBytes) return;
+    std::lock_guard<std::mutex> lock(control);
+    if (!active) return;
+    switch_codec(2);
+    if (!alac) {
+        alac = new ALACDecoder();
+        if (alac->Init((void *)kAlacCookie, sizeof(kAlacCookie)) != 0) {
+            delete alac; alac = nullptr; decoder_errors.fetch_add(1); return;
+        }
+    }
     BitBuffer bits;
-    BitBufferInit(&bits, const_cast<uint8_t *>(encoded), (uint32_t)encoded_len);
-    uint32_t out_frames = 0;
-    if (g_alac->Decode(&bits, g_pcm_buf.data(), kAlacFrameSize, kChannels, &out_frames) != 0) return;
-    if (out_frames) {
-        const auto written = AAudioStream_write(g_stream, g_pcm_buf.data(), out_frames, 100 * 1000 * 1000LL);
-        if (written > 0 && static_cast<size_t>(written) <= g_pcm_buf.size() / 4)
-            powercast_visualizer_push(g_pcm_buf.data(), written);
+    BitBufferInit(&bits, const_cast<uint8_t *>(encoded), static_cast<uint32_t>(length));
+    uint32_t frames = 0;
+    if (alac->Decode(&bits, pcm.data(), kAlacFrameSize, kChannels, &frames) != 0 ||
+        frames > kAlacFrameSize) { decoder_errors.fetch_add(1); return; }
+    if (frames) {
+        start_writer();
+        enqueue(pcm.data(), static_cast<int>(frames));
     }
 }
 
-void fireplay_audio_push_aac_eld(const uint8_t *encoded, int encoded_len) {
-    std::lock_guard<std::mutex> g(g_lock);
-    if (!g_stream) open_aaudio();
-    if (!g_aac && !open_aac_eld()) return;
-    if (encoded_len <= 0) return;
-    ssize_t idx = AMediaCodec_dequeueInputBuffer(g_aac, 10 * 1000);
-    if (idx < 0) return;
-    size_t cap = 0;
-    uint8_t *buf = AMediaCodec_getInputBuffer(g_aac, idx, &cap);
-    if (!buf || (int)cap < encoded_len) {
-        AMediaCodec_queueInputBuffer(g_aac, idx, 0, 0, 0, 0);
+void fireplay_audio_push_aac_eld(const uint8_t *encoded, int length) {
+    if (!encoded || length <= 0 || length > kMaxEncodedBytes) return;
+    std::lock_guard<std::mutex> lock(control);
+    if (!active) return;
+    switch_codec(8);
+    if (!aac_run.load()) {
+        if (Clock::now() < aac_retry) { input_drops.fetch_add(1); return; }
+        stop_aac();
+        if (!open_aac()) {
+            decoder_errors.fetch_add(1);
+            aac_retry = Clock::now() + std::chrono::milliseconds(retry_ms(++aac_failures));
+            return;
+        }
+        // Rate-limit rapid recreate loops if a decoder starts but fails
+        // before returning usable audio. New sessions/flush reset this.
+        aac_retry = Clock::now() + 250ms;
+        aac_failures = 0;
+    }
+    start_writer();
+    const ssize_t idx = AMediaCodec_dequeueInputBuffer(aac, 10000);
+    if (idx < 0) {
+        input_drops.fetch_add(1);
+        if (idx != AMEDIACODEC_INFO_TRY_AGAIN_LATER) aac_run.store(false);
         return;
     }
-    memcpy(buf, encoded, encoded_len);
-    static int n = 0;
-    n++;
-    int64_t pts = (int64_t)n * 10000LL;
-    AMediaCodec_queueInputBuffer(g_aac, idx, 0, encoded_len, pts, 0);
+    size_t cap = 0;
+    uint8_t *buffer = AMediaCodec_getInputBuffer(aac, idx, &cap);
+    if (!buffer || static_cast<size_t>(length) > cap) {
+        AMediaCodec_queueInputBuffer(aac, idx, 0, 0, 0, 0);
+        input_drops.fetch_add(1);
+        return;
+    }
+    std::memcpy(buffer, encoded, static_cast<size_t>(length));
+    const int64_t pts = aac_pts_frames * 1000000LL / RATE;
+    aac_pts_frames += 480; // AAC ELD frame size in the inherited RAOP format.
+    if (AMediaCodec_queueInputBuffer(aac, idx, 0, length, pts, 0) != AMEDIA_OK) {
+        decoder_errors.fetch_add(1);
+        aac_run.store(false);
+    }
+}
+
+void fireplay_audio_set_profile(int value) { profile.store(std::clamp(value, 0, 2)); }
+int fireplay_audio_delay_ms() { return delay.load(); }
+void fireplay_audio_stats(int64_t stats[PC_AUDIO_STATS]) {
+    if (!stats) return;
+    stats[0] = output_state.load(); stats[1] = xruns.load(); stats[2] = recoveries.load();
+    stats[3] = drops.load(); stats[4] = short_writes.load(); stats[5] = output_errors.load();
+    stats[6] = queued.load(); stats[7] = sink_buffer.load(); stats[8] = delay.load();
+    stats[9] = decoder_errors.load(); stats[10] = input_drops.load();
 }

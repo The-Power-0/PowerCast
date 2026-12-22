@@ -6,7 +6,7 @@
 
 **Music on Fire TV, cast from your iPhone — with album artwork, track information and a screen that takes on the color of your music.**
 
-[![Download](https://img.shields.io/badge/Download-0.9.3%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
+[![Download](https://img.shields.io/badge/Download-0.9.4%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
 [![Now Playing](https://img.shields.io/badge/Feature-Now%20Playing-DC1734?style=for-the-badge)](#now-playing)
 [![Fire OS](https://img.shields.io/badge/Fire%20OS-7%20%2F%208-30303B?style=for-the-badge)](#compatibility)
 [![GPLv3](https://img.shields.io/badge/License-GPLv3-B81440?style=for-the-badge)](LICENSE)
@@ -35,7 +35,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 **[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Current beta:** `0.9.3-beta` (versionCode 903), featuring configurable room names, automatic LAN discovery recovery, startup preferences and compatible-sender remote controls. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current beta:** `0.9.4-beta` (versionCode 904), featuring a resilient native audio writer, adaptive music buffers, estimated visualization synchronization and lower analysis overhead. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -44,7 +44,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 | Build | Purpose |
 | --- | --- |
-| **Official release** | `PowerCast-v0.9.3-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
+| **Official release** | `PowerCast-v0.9.4-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
 | **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
 
 Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
@@ -57,10 +57,10 @@ A matching package ID and signing certificate are required for an in-place updat
 
 | | |
 | --- | --- |
-| **Native AirPlay playback** | Receive compatible sender audio using FirePlay's inherited UxPlay, ALAC and AAudio pipeline; no Flutter or WebView. |
+| **Native AirPlay playback** | Receive compatible sender audio through UxPlay, native ALAC/AAC-ELD decoding and a dedicated, recoverable AAudio writer; no Flutter or WebView. |
 | **Now Playing** | Display the current song title, artist, album and cover art supplied by the sender. |
 | **Adaptive artwork color** | Choose an album gradient, soft artwork or solid color background with configurable brightness and saturation (0.9.1). |
-| **Visualizer** | Six modes with live 24-band stereo FFT, album-palette glows, spinning vinyl and configurable reactivity/frame rate. |
+| **Visualizer** | Six modes, optimized packed stereo FFT, output-delay compensation, album-palette glows, spinning vinyl and configurable reactivity/frame rate. |
 | **Multi-room discovery** | Custom room names, stable per-install identities and automatic LAN rediscovery when Wi-Fi/Ethernet changes. |
 | **TV-first design** | Landscape layout, large readable track information, custom launcher tile and a branded fallback when artwork is unavailable. |
 | **Resource-conscious processing** | Bounded artwork payloads, downsampled decoding on a background worker, stale-result rejection and no continuous metadata polling. |
@@ -97,7 +97,23 @@ Open **Settings → Visualization** using the TV remote. Classic preserves the 0
 
 Use Menu or Select/OK in Party or minimal mode to reopen settings. The 15/24/30 FPS setting (24 default) and 25/50/100/150% reactivity controls persist per device. Start with 15 FPS on a Fire TV Stick Lite. The beat cue is an approximate bass-energy onset, not a tempo tracker. Audio-output buffering, display timing and HDMI lighting processing affect visual sync.
 
-The visualizer uses a nonblocking bounded native PCM tap after successful output writes, with stereo 1024-point FFT analysis on a background worker and reusable Android Canvas drawing. The spectrum is approximate and never changes the PCM delivered to the audio output. Static modes and hidden/video screens disable analysis; reactive modes settle and reduce sampling to 5 Hz when no new audio arrives.
+The visualizer uses a nonblocking bounded native PCM tap after successful output writes. In 0.9.4, one packed 1024-point complex FFT replaces two independent channel FFTs while preserving stereo power, including opposite-phase signals. Atmosphere/Party skip the 24 band conversions; Vinyl needs only an activity signal and performs no FFT. Static modes and hidden/video screens disable analysis; reactive modes settle and reduce sampling to 5 Hz when no new audio arrives.
+
+### Audio & performance (0.9.4 beta)
+
+Open **Settings → Audio & performance**. The native audio writer is created only when decoded PCM arrives. A fixed 32,768-frame stereo PCM FIFO (128 KiB, about 743 ms maximum) separates decoding from blocking AAudio writes. It drains immediately and is not an additional prebuffer target. Partial writes retry the unaccepted remainder. Sustained output failure causes bounded retries (250 ms to 4 seconds) and can discard stale or oldest audio to prevent unlimited delay. The receiver remains available; there may be an audible gap while hardware recovers. On sender flush/seek, queued PCM and codec/sink state are reset. After five seconds without PCM, the hardware output closes and reopens automatically on new audio.
+
+| Music buffer profile | Requested starting size |
+| --- | --- |
+| Balanced (default) | 250 ms |
+| Low latency | 125 ms |
+| Resilient | 350 ms |
+
+The actual AAudio buffer is device-dependent. For ALAC music, measured platform XRuns grow the buffer conservatively (up to 500 ms within device capacity), then sustained stable output lets it shrink toward its configured target. Changes apply the next time the audio output opens; AAC mirroring keeps the inherited 250 ms target to avoid intentional A/V timing changes. There is no DSP, resampling or new multichannel codec support in this update.
+
+**Visualizer sync:** automatic mode estimates sink presentation delay from AAudio timestamps or consumption counters and delays the visual history accordingly; apply a -200 to +500 ms trim. Manual mode accepts 0 to 500 ms. This compensates the graphics only, not sender audio/mirroring timing. The estimate is not a measurement of TV/HDMI/AVR/Govee or acoustic delay.
+
+**Audio diagnostics:** read output state, sink buffer size, queued PCM, estimated output delay, recoveries, platform XRuns, handled short writes, errors and dropped frames. The snapshot is on demand; XRuns can include intentional pauses. No always-on diagnostic UI polling.
 
 ### Display settings
 

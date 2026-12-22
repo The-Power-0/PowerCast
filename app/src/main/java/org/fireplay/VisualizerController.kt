@@ -15,13 +15,15 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
 
-    fun configure(enabled: Boolean, fps: Int) {
+    fun configure(enabled: Boolean, fps: Int, analysis: Int, autoSync: Boolean, offsetMs: Int) {
         if (!enabled) { stop(); return }
         val rate = fps.coerceIn(15, 30)
-        if (session?.rate == rate) return
+        val existing = session
+        if (existing != null && existing.rate == rate && existing.analysis == analysis &&
+            existing.autoSync == autoSync && existing.offsetMs == offsetMs) return
         stop()
         MainActivity.nativeVisualizerEnable(true)
-        Session(rate).also { session = it; it.start() }
+        Session(rate, analysis, autoSync, offsetMs).also { session = it; it.start() }
     }
 
     fun stop() {
@@ -31,12 +33,16 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
         old.stop()
     }
 
-    private inner class Session(val rate: Int) {
+    private inner class Session(val rate: Int, val analysis: Int,
+                                val autoSync: Boolean, val offsetMs: Int) {
         private val thread = HandlerThread("PowerCast-visualizer", Process.THREAD_PRIORITY_BACKGROUND)
         private lateinit var worker: Handler
         private val alive = AtomicBoolean(true)
         private val posted = AtomicBoolean(false)
         private val work = FloatArray(VisualizerDynamics.VALUES)
+        private val captured = FloatArray(VisualizerDynamics.VALUES)
+        private val history = VisualizerDelay()
+        private var epoch = -1L
         private val latest = FloatArray(VisualizerDynamics.VALUES)
         private val display = FloatArray(VisualizerDynamics.VALUES)
         private var lastData = -1000L
@@ -61,7 +67,36 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
             override fun run() {
                 if (!alive.get()) return
                 val start = SystemClock.elapsedRealtime()
-                if (MainActivity.nativeVisualizerRead(work)) lastData = start
+                val timing = MainActivity.nativeVisualizerTiming()
+                val generation = timing ushr 32
+                if (generation != epoch) {
+                    epoch = generation
+                    history.clear()
+                    work.fill(0f)
+                    lastData = -1000L
+                    quietSince = -1L
+                    settled = false
+                }
+                if (MainActivity.nativeVisualizerRead(captured, analysis)) {
+                    // Native data is sampled only from PCM accepted by AAudio.
+                    // Compensate estimated queued output time plus a user trim.
+                    val after = MainActivity.nativeVisualizerTiming()
+                    if ((after ushr 32) == epoch) {
+                        val estimate = ((after and 0xffffffffL).toInt() - 1).coerceIn(0, 1000)
+                        val delay = ((if (autoSync) estimate else 0) + offsetMs).coerceIn(0, 1000)
+                        history.push(captured, start, delay)
+                        settled = false
+                        quietSince = -1L
+                    } else {
+                        epoch = after ushr 32
+                        history.clear()
+                        work.fill(0f)
+                        lastData = -1000L
+                        quietSince = -1L
+                        settled = false
+                    }
+                }
+                if (history.poll(start, work)) lastData = start
                 // A missed read/try-lock is not silence; tolerate brief gaps,
                 // then decay the display and stop the record when packets stop.
                 val fresh = start - lastData <= 150

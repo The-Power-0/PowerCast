@@ -40,6 +40,22 @@ int main() {
     assert(peak(v)>=19);
     push(opposite); assert(powercast_visualizer_read(v)); check_bounds(v);
     assert(peak(v)>=11 && peak(v)<=16 && v[PC_VIS_BANDS]>.3f);
+    // Same packed FFT energy with asymmetric stereo, and ambient matches full bass/RMS.
+    push(bass); assert(powercast_visualizer_read(v));
+    const float full_bass = v[PC_VIS_BANDS+1], full_rms = v[PC_VIS_BANDS];
+    push(bass); assert(powercast_visualizer_read(v, PC_VIS_AMBIENT));
+    assert(std::abs(full_bass-v[PC_VIS_BANDS+1])<.0001f && std::abs(full_rms-v[PC_VIS_BANDS])<.0001f);
+    for(int i=0;i<PC_VIS_BANDS;++i) assert(v[i]==0.f);
+    auto single=bass;
+    for(int i=0;i<2048;++i) single[2*i+1]=0;
+    push(single); assert(powercast_visualizer_read(v));
+    assert(std::abs(v[PC_VIS_BANDS+1]-full_bass/std::sqrt(2.f))<.001f);
+    push(mid); assert(powercast_visualizer_read(v, PC_VIS_ACTIVITY));
+    for(float value:v) assert(value==0.f);
+    assert(!powercast_visualizer_read(v,PC_VIS_ACTIVITY));
+    const auto old_epoch=powercast_visualizer_epoch();
+    powercast_visualizer_reset();
+    assert(powercast_visualizer_epoch()!=old_epoch && !powercast_visualizer_read(v,PC_VIS_ACTIVITY));
     Buffer silence{}; push(silence); assert(powercast_visualizer_read(v));
     for(float value:v) assert(value==0.f);
     powercast_visualizer_reset(); assert(!powercast_visualizer_read(v));

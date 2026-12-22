@@ -53,6 +53,8 @@ class NowPlayingDisplay(private val activity: Activity) {
         ?: Mode.CLASSIC
     private var fps = prefs.getInt("visualizer_fps", 24).let { if (it in listOf(15,24,30)) it else 24 }
     private var intensity = prefs.getInt("visualizer_intensity", 100).coerceIn(25,150)
+    private var autoSync = prefs.getBoolean("visualizer_auto_sync", true)
+    private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
     private val visualizer = VisualizerController { samples, receiving, time ->
         dynamics.update(samples, receiving, time, intensity/100f)
@@ -131,7 +133,13 @@ class NowPlayingDisplay(private val activity: Activity) {
             album.setTextColor(if (night) 0xff82828a.toInt() else 0xffeeeeee.toInt())
             resizeCover()
         }
-        visualizer.configure(active && visible && mode.reactive, fps)
+        // 0: full spectrum, 1: RMS/bass only, 2: packet activity only (Vinyl).
+        val analysis = when (mode) {
+            Mode.VINYL -> 2
+            Mode.ATMOSPHERE, Mode.PARTY -> 1
+            else -> 0
+        }
+        visualizer.configure(active && visible && mode.reactive, fps, analysis, autoSync, syncOffset)
     }
 
     fun resume() {
@@ -311,7 +319,9 @@ class NowPlayingDisplay(private val activity: Activity) {
         prefs.edit().putInt("background", style).putInt("brightness", brightness)
             .putInt("saturation", saturation).putBoolean("minimal", minimal)
             .putBoolean("transitions", transitions).putString("visualizer_mode",mode.name)
-            .putInt("visualizer_fps",fps).putInt("visualizer_intensity",intensity).apply()
+            .putInt("visualizer_fps",fps).putInt("visualizer_intensity",intensity)
+            .putBoolean("visualizer_auto_sync", autoSync)
+            .putInt("visualizer_sync_offset", syncOffset).apply()
         if (visible && active) {
             finishAnimations()
             update(state, true)
@@ -326,7 +336,7 @@ class NowPlayingDisplay(private val activity: Activity) {
             "Reactivity · ${intensity}%", "Visualizer frame rate · ${fps} FPS",
             "Minimal interface · ${if (minimal) "On" else "Off"}",
             "Transitions · ${if (transitions) "On" else "Off"}", "Reset display defaults",
-            "Receiver settings", "Playback controls")
+            "Receiver settings", "Playback controls", "Audio & performance")
         dialog = AlertDialog.Builder(activity).setTitle("PowerCast settings")
             .setItems(menu) { _, which ->
                 when (which) {
@@ -355,11 +365,13 @@ class NowPlayingDisplay(private val activity: Activity) {
                     8 -> {
                         stopVisualizer()
                         mode=Mode.CLASSIC; fps=24; intensity=100
+                        autoSync=true; syncOffset=0
                         style=0; brightness=75; saturation=100
                         minimal=false; transitions=true; applySettings()
                     }
                     9 -> receiverSettings()
                     10 -> playbackSettings()
+                    11 -> audioSettings()
                 }
             }.setNegativeButton("Close", null).show()
     }
@@ -419,6 +431,72 @@ class NowPlayingDisplay(private val activity: Activity) {
             .setItems(arrayOf("Previous track", "Play / pause", "Next track")) { _, which ->
                 (activity as MainActivity).sendPlaybackCommand(commands[which])
             }.setNegativeButton("Close", null).show()
+    }
+
+    private fun audioSettings() {
+        val labels = AudioPreferences.labels
+        val profile = AudioPreferences.profile(activity)
+        val offsetLabel = if (syncOffset > 0) "+${syncOffset} ms" else "${syncOffset} ms"
+        val options = arrayOf("Audio buffer · ${labels[profile]}",
+            "Visualizer sync · ${if (autoSync) "Auto (output estimate)" else "Manual"}",
+            "Visualizer delay adjustment · $offsetLabel",
+            "Audio diagnostics")
+        dialog = AlertDialog.Builder(activity).setTitle("Audio & performance")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        dialog = AlertDialog.Builder(activity).setTitle("Audio buffer profile")
+                            .setSingleChoiceItems(arrayOf("Balanced · 250 ms", "Low latency · 125 ms",
+                                "Resilient · 350 ms"), profile) { d, selected ->
+                                AudioPreferences.setProfile(activity, selected)
+                                d.dismiss()
+                                Toast.makeText(activity, "Applies when audio output next opens", Toast.LENGTH_SHORT).show()
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                    1 -> {
+                        autoSync = !autoSync
+                        if (!autoSync && syncOffset < 0) syncOffset = 0
+                        stopVisualizer(); applySettings(); audioSettings()
+                    }
+                    2 -> {
+                        val values = if (autoSync) intArrayOf(-200,-100,-50,0,50,100,200,300,500)
+                            else intArrayOf(0,50,100,200,300,500)
+                        choose("Visualizer delay adjustment", values.map {
+                            if (it > 0) "+$it ms" else "$it ms"
+                        }.toTypedArray(), values.indexOf(syncOffset)) {
+                            syncOffset = values[it]; stopVisualizer()
+                        }
+                    }
+                    3 -> audioDiagnostics()
+                }
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun audioDiagnostics() {
+        val s = MainActivity.nativeAudioStats()
+        if (s.size != 11) return
+        fun ms(frames: Long) = frames * 1000 / 44100
+        val stateName = when (s[0].toInt()) {
+            1 -> "Opening"; 2 -> "Running"; 3 -> "Recovering"; else -> "Idle"
+        }
+        val estimate = if (s[8] < 0) "Unavailable" else "${s[8]} ms"
+        val message = """Output: $stateName
+AAudio buffer: ${ms(s[7])} ms
+Decoded PCM backlog: ${ms(s[6])} ms
+Estimated output delay: $estimate
+
+Output recoveries: ${s[2]}
+Platform XRuns: ${s[1]}
+Output errors: ${s[5]}
+Dropped PCM frames: ${s[3]}
+Short writes handled: ${s[4]}
+Decoder errors: ${s[9]}
+AAC input drops: ${s[10]}
+
+Current / last connection. XRuns can include pauses; this is not a measured HDMI or acoustic latency."""
+        dialog = AlertDialog.Builder(activity).setTitle("Audio diagnostics")
+            .setMessage(message).setPositiveButton("Refresh") { _, _ -> audioDiagnostics() }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun choose(label: String, values: Array<String>, selected: Int, change: (Int) -> Unit) {

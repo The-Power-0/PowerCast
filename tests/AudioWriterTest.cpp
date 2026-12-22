@@ -1,0 +1,119 @@
+#include "audio_renderer_aaudio.h"
+#include "aaudio/AAudio.h"
+#include <algorithm>
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <iostream>
+#include <mutex>
+#include <thread>
+#include <vector>
+using namespace std::chrono_literals;
+
+namespace {
+std::atomic<int> opened{0}, closed{0}, fail_open{0}, fail_write{0}, short_once{0}, zero_writes{0};
+std::mutex capture_lock;
+std::vector<int16_t> captured;
+int take(std::atomic<int>& counter) {
+    int n=counter.load();
+    while(n>0 && !counter.compare_exchange_weak(n,n-1)) {}
+    return n>0;
+}
+template<class Predicate> void wait_for(Predicate test) {
+    const auto until=std::chrono::steady_clock::now()+5s;
+    while (!test() && std::chrono::steady_clock::now()<until) std::this_thread::sleep_for(3ms);
+    assert(test());
+}
+size_t count() { std::lock_guard<std::mutex> lock(capture_lock); return captured.size()/2; }
+int64_t stat(int index) { int64_t s[PC_AUDIO_STATS]{}; fireplay_audio_stats(s); return s[index]; }
+void push(uint8_t marker) { fireplay_audio_push_alac(&marker,1); }
+}
+aaudio_result_t AAudio_createStreamBuilder(AAudioStreamBuilder **p) { *p=new AAudioStreamBuilder; return 0; }
+#define SETTER(name) void AAudioStreamBuilder_set##name(AAudioStreamBuilder *, int) {}
+SETTER(Direction) SETTER(Format) SETTER(SampleRate) SETTER(ChannelCount) SETTER(SharingMode)
+SETTER(PerformanceMode) SETTER(Usage) SETTER(BufferCapacityInFrames)
+#undef SETTER
+aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *, AAudioStream **p) {
+    if(take(fail_open)) return AAUDIO_ERROR_DISCONNECTED;
+    *p=new AAudioStream; ++opened; return AAUDIO_OK;
+}
+aaudio_result_t AAudioStreamBuilder_delete(AAudioStreamBuilder *p) { delete p; return 0; }
+aaudio_result_t AAudioStream_requestStart(AAudioStream *) { return 0; }
+aaudio_result_t AAudioStream_requestStop(AAudioStream *) { return 0; }
+aaudio_result_t AAudioStream_close(AAudioStream *p) { delete p; ++closed; return 0; }
+int AAudioStream_getFormat(AAudioStream *) { return AAUDIO_FORMAT_PCM_I16; }
+int AAudioStream_getSampleRate(AAudioStream *) { return 44100; }
+int AAudioStream_getChannelCount(AAudioStream *) { return 2; }
+int AAudioStream_getFramesPerBurst(AAudioStream *) { return 192; }
+int AAudioStream_getBufferCapacityInFrames(AAudioStream *) { return 44100; }
+int AAudioStream_setBufferSizeInFrames(AAudioStream *p,int n) { return p->buffer=n; }
+int AAudioStream_getBufferSizeInFrames(AAudioStream *p) { return p->buffer; }
+int AAudioStream_getXRunCount(AAudioStream *) { return 0; }
+int64_t AAudioStream_getFramesWritten(AAudioStream *p) { return p->written; }
+int64_t AAudioStream_getFramesRead(AAudioStream *p) { return std::max<int64_t>(0,p->written-441); }
+aaudio_result_t AAudioStream_getTimestamp(AAudioStream *,clockid_t,int64_t *,int64_t *) { return -1; }
+aaudio_result_t AAudioStream_write(AAudioStream *p,const void *src,int32_t frames,int64_t) {
+    if(take(fail_write)) return AAUDIO_ERROR_DISCONNECTED;
+    if(take(zero_writes)) return AAUDIO_ERROR_TIMEOUT;
+    if(take(short_once)) frames=std::min(frames,100);
+    const auto *samples=static_cast<const int16_t *>(src);
+    {
+        std::lock_guard<std::mutex> lock(capture_lock);
+        captured.insert(captured.end(),samples,samples+2*frames);
+    }
+    p->written+=frames;
+    // Avoid an unrealistic busy loop, but no device sleep in the RTP caller.
+    std::this_thread::sleep_for(1ms);
+    return frames;
+}
+
+int main() {
+    fireplay_audio_init();
+    assert(opened.load()==0); // idle service does not open an output device
+    fireplay_audio_set_profile(1);
+    short_once=1; zero_writes=2;
+    push(11); push(22); push(33);
+    wait_for([]{ return count()==3*352 && stat(0)==2; });
+    assert(stat(4)==1 && stat(3)==0 && stat(5)==0);
+    assert(stat(7)==5512 && stat(8)>=0);
+    {
+        std::lock_guard<std::mutex> lock(capture_lock);
+        for(int i=0;i<3*352;++i) {
+            const int16_t value=static_cast<int16_t>(11+11*(i/352));
+            assert(captured[2*i]==value && captured[2*i+1]==-value);
+        }
+    }
+
+    // Actual writer loop: one disconnected write, first reopen fails,
+    // next open accepts fresh audio. The receiver session remains active.
+    fail_write=1; fail_open=1;
+    push(44);
+    wait_for([]{ return stat(0)==3 && stat(5)>=1; });
+    // Keep feeding real-time PCM while backed off.
+    for(int i=0;i<10;++i) { push(55); std::this_thread::sleep_for(90ms); }
+    wait_for([]{ return stat(2)>=1 && stat(0)==2 && count()>1056; });
+    assert(opened.load()>=2 && stat(3)>=352 && stat(5)>=2);
+    fireplay_audio_flush();
+    const int before=opened.load();
+    push(66);
+    wait_for([&]{ return opened.load()>before && stat(0)==2; });
+    fireplay_audio_shutdown();
+    assert(opened.load()==closed.load() && stat(0)==0 && stat(6)==0);
+    const size_t previous=count();
+    push(77);
+    std::this_thread::sleep_for(20ms);
+    assert(count()==previous); // no resurrection after teardown
+
+    fireplay_audio_init();
+    assert(stat(5)==0 && stat(2)==0);
+    // Stub rejects AAC configure; repeated packets within the backoff don't
+    // repeatedly open a failing codec or start an output thread.
+    uint8_t marker=1;
+    for(int i=0;i<20;++i) fireplay_audio_push_aac_eld(&marker,1);
+    assert(stat(9)==1 && stat(10)==19);
+    push(88);
+    wait_for([&]{ return count()>previous && stat(0)==2; });
+    fireplay_audio_shutdown();
+    assert(opened.load()==closed.load());
+    std::cout<<"PowerCast simulated audio writer: PASS (lazy start, ordered short writes, timeout, disconnect/reopen, flush, teardown, AAC retry)\n";
+}

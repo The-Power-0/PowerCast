@@ -46,11 +46,17 @@ struct Tables {
 };
 const Tables &tables() { static const Tables t; return t; }
 
-void fft(const std::array<int16_t,N> &samples, std::array<float,N/2> &power, bool add) {
+// Pack left/right channels as real/imaginary inputs. For real L/R,
+// mean stereo power is (|Z[k]|² + |Z[N-k]|²) / 4, exactly equivalent
+// to two independent FFTs. Opposite-phase stereo is not cancelled.
+void stereo_fft(const std::array<int16_t,N> &l, const std::array<int16_t,N> &r,
+                std::array<float,N/2> &power, bool full) {
     const auto &t = tables();
     std::array<float,N> re{}, im{};
     for (int i=0, j=0; i<N; ++i) {
-        re[j] = samples[i] * (1.0f/32768.0f) * t.window[i];
+        const float scale = (1.0f/32768.0f) * t.window[i];
+        re[j] = l[i] * scale;
+        im[j] = r[i] * scale;
         int bit = N >> 1;
         for (; bit && (j & bit); bit >>= 1) j ^= bit;
         j ^= bit;
@@ -65,10 +71,9 @@ void fft(const std::array<int16_t,N> &samples, std::array<float,N/2> &power, boo
             re[a]+=tr; im[a]+=ti;
         }
     }
-    for (int i=1; i<N/2; ++i) {
-        const float m = (re[i]*re[i] + im[i]*im[i]) * (16.0f/(N*N));
-        if (add) power[i] = (power[i] + m) * 0.5f;
-        else power[i] = m;
+    for (int i=full ? 1 : 2; i<(full ? N/2 : 8); ++i) {
+        const int j = N-i;
+        power[i] = (re[i]*re[i] + im[i]*im[i] + re[j]*re[j] + im[j]*im[j]) * (4.0f/(N*N));
     }
 }
 
@@ -87,6 +92,7 @@ void powercast_visualizer_enable(bool value) {
         epoch.fetch_add(1, std::memory_order_acq_rel);
 }
 
+bool powercast_visualizer_is_enabled() { return enabled.load(std::memory_order_acquire); }
 void powercast_visualizer_reset() {
     epoch.fetch_add(1, std::memory_order_acq_rel);
 }
@@ -120,7 +126,9 @@ void powercast_visualizer_push(const void *pcm, int frames) {
     }
 }
 
-bool powercast_visualizer_read(float *values) {
+uint32_t powercast_visualizer_epoch() { return epoch.load(std::memory_order_acquire); }
+
+bool powercast_visualizer_read(float *values, int analysis) {
     if (!values || !enabled.load(std::memory_order_acquire)) return false;
     std::array<int16_t,N> l{}, r{};
     uint32_t e;
@@ -130,20 +138,28 @@ bool powercast_visualizer_read(float *values) {
         e = epoch.load(std::memory_order_acquire);
         synchronize_epoch(e);
         if (count < N || consumed == serial) return false;
-        for (int i=0; i<N; ++i) {
+        if (analysis != PC_VIS_ACTIVITY) for (int i=0; i<N; ++i) {
             int p=(cursor+i)&(N-1);
             l[i]=left[p]; r[i]=right[p];
         }
         consumed=serial;
     } // Release producer gate before ANY analysis.
+    float result[PC_VIS_VALUES]{};
+    if (analysis == PC_VIS_ACTIVITY) {
+        // Vinyl only needs a fresh-frame signal to rotate; no FFT or RMS.
+        if (!enabled.load(std::memory_order_acquire) || epoch.load(std::memory_order_acquire)!=e)
+            return false;
+        std::memcpy(values,result,sizeof(result));
+        return true;
+    }
     std::array<float,N/2> power{};
-    fft(l,power,false); fft(r,power,true); // stereo energy, no phase cancellation.
+    stereo_fft(l,r,power,analysis == PC_VIS_SPECTRUM);
     constexpr float edges[PC_VIS_BANDS+1] = {
         21,43,65,86,108,140,180,230,290,370,470,600,760,970,
         1230,1560,1980,2510,3180,4030,5100,6460,8180,10000,11025
     };
-    float result[PC_VIS_VALUES]{};
-    for (int i=0; i<PC_VIS_BANDS; ++i) {
+    // Atmosphere/Party need only RMS + bass, not the 24 log-band conversions.
+    if (analysis == PC_VIS_SPECTRUM) for (int i=0; i<PC_VIS_BANDS; ++i) {
         float peak=band_power(power,edges[i],edges[i+1]);
         float db=10.0f*std::log10(std::max(peak,1e-12f));
         result[i]=std::clamp((db+60.0f)/60.0f, 0.0f, 1.0f);

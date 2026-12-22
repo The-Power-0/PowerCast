@@ -168,6 +168,7 @@ class FirePlayService : Service() {
         return try {
             if (!nativeRunning) {
                 status("Starting AirPlay receiver")
+                MainActivity.nativeSetAudioProfile(AudioPreferences.profile(this))
                 val rc = MainActivity.nativeStart(name, AIRPLAY_PORT, RAOP_PORT, mac, pi,
                     filesDir.resolve("airplay.key").absolutePath)
                 if (rc < 0) {
