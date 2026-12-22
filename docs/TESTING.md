@@ -2,9 +2,9 @@
 
 ## Automated
 - Run `bash scripts/test-metadata.sh` (valid and malformed DMAP, Unicode, partial fields, bounds, dominant colors, graded palette contrast and RTP timeline math).
-- Run `bash scripts/test-visualizer.sh` (packed stereo FFT and buffer lifecycle/contention, FIFO and retry/timing policy, real writer loop with host-only fake AAudio failure/short-write backend); the metadata test script runs these and the smoothing/onset and delayed-history tests too. Android CI compiles against the real NDK headers.
+- Run `bash scripts/test-visualizer.sh` (packed stereo FFT and buffer lifecycle/contention, FIFO and retry/timing policy, real writer loop with host-only fake AAudio failure/short-write backend); the metadata test script runs these and the smoothing/onset, delayed-history and spatial matrix tests too. Android CI compiles against the real NDK headers.
 - Run Build and test in GitHub Actions (debug APK, application ID, API floor, ARMv7 and ARM64, signature).
-- Do not tag a release until the build and hardware smoke tests are ready.
+- Require successful host and signed Android build before publishing. An explicitly requested beta may precede physical hardware validation; label all unverified hardware checks as pending.
 
 ## Fire TV smoke test (repeat on each target)
 - [ ] Install and open; verify PowerCast mark and 16:9 launcher tile.
@@ -53,6 +53,18 @@ Automated receiver tests validate default/name bounds, retry intervals, DACP tok
 - [ ] Compare auto and manual visualizer timing against actual sound and Govee output; verify persisted trim and no delayed old visual frames after seek/disconnect.
 - [ ] Mirror and cast compatible AAC-ELD content; verify A/V sync, output format and decoder lifecycle across switches. No multichannel or A/V sync guarantee.
 - [ ] Test long playback mixed with rapid Home/Menu, visualizer switching, TV standby/wake, Wi-Fi loss and PowerBackdrop/PowerLauncher activity. Verify clean shutdown/reconnect on all devices.
+
+## 0.9.5 spatial audio smoke tests
+- [ ] Upgrade over 0.9.4; confirm Original stereo is default on all devices and existing preferences are preserved.
+- [ ] Select Settings → Audio & performance → Spatial audio; verify each profile/strength, DPAD navigation, and persistence across receiver/app/device restart.
+- [ ] Use the living-room Fire TV → Sync Box → TV → stereo PCM DAC → Pioneer VSX-D307, select standard Pro Logic, balance speakers with the receiver test tone, and disable extra TV audio processing.
+- [ ] Compare Original stereo and Music at matched perceived volume; allow the wet/dry transition. Listen for vocals staying forward, intact bass, stable spatial image, and absence of exaggerated rear transients. Repeat with Natural, Concert and Cinema across genres.
+- [ ] Test mono, hard-panned instruments, strongly anti-phase recordings and bass-heavy tracks; listen for unintended rear vocals, cancellation, pumping, or clipping. Existing matrix-encoded tracks should use Original stereo.
+- [ ] Compare output mode changes while ALAC is playing, rapidly seek and stop/resume; confirm silence/no stale state, no playback or renderer restart.
+- [ ] With enhancement enabled, mirror/cast compatible AAC-ELD; verify bypass and unchanged A/V timing.
+- [ ] Run at least one hour per device with PowerBackdrop/PowerLauncher running. Compare CPU, thermals, PCM drops, XRuns and latency to Original stereo. Host throughput is not a Fire TV CPU measurement.
+
+The host passive sum/difference projection measures encoded cues; it is not a model of the Pioneer's active steering or a substitute for physical listening. Quantify perceived loudness and compensate at the receiver for comparisons; exact mono sum does not imply exact stereo loudness.
 
 ## Known limitations
 - Audio recovery retries local AAudio output, not sender reconnection. Overflow/failed writes can lose audio; bounded buffering prevents unbounded stale playback. The fake backend validates software control flow, not Fire OS hardware behavior.

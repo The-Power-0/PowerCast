@@ -6,7 +6,7 @@
 
 **Music on Fire TV, cast from your iPhone — with album artwork, track information and a screen that takes on the color of your music.**
 
-[![Download](https://img.shields.io/badge/Download-0.9.4%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
+[![Download](https://img.shields.io/badge/Download-0.9.5%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
 [![Now Playing](https://img.shields.io/badge/Feature-Now%20Playing-DC1734?style=for-the-badge)](#now-playing)
 [![Fire OS](https://img.shields.io/badge/Fire%20OS-7%20%2F%208-30303B?style=for-the-badge)](#compatibility)
 [![GPLv3](https://img.shields.io/badge/License-GPLv3-B81440?style=for-the-badge)](LICENSE)
@@ -35,7 +35,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 **[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Current beta:** `0.9.4-beta` (versionCode 904), featuring a resilient native audio writer, adaptive music buffers, estimated visualization synchronization and lower analysis overhead. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current beta:** `0.9.5-beta` (versionCode 905), featuring optional adaptive stereo-matrix music enhancement for legacy Pro Logic receivers, alongside the resilient native audio writer and visualizer improvements from 0.9.4. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -44,7 +44,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 | Build | Purpose |
 | --- | --- |
-| **Official release** | `PowerCast-v0.9.4-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
+| **Official release** | `PowerCast-v0.9.5-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
 | **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
 
 Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
@@ -99,6 +99,24 @@ Use Menu or Select/OK in Party or minimal mode to reopen settings. The 15/24/30 
 
 The visualizer uses a nonblocking bounded native PCM tap after successful output writes. In 0.9.4, one packed 1024-point complex FFT replaces two independent channel FFTs while preserving stereo power, including opposite-phase signals. Atmosphere/Party skip the 24 band conversions; Vinyl needs only an activity signal and performs no FFT. Static modes and hidden/video screens disable analysis; reactive modes settle and reduce sampling to 5 Hz when no new audio arrives.
 
+### Spatial audio (0.9.5 beta)
+
+Open **Settings → Audio & performance → Spatial audio**. This optional native music processor is designed for matrix-surround receivers such as the first-generation Pioneer VSX-D307. Connect the TV/DAC/receiver using stereo PCM and select normal Pro Logic on the receiver. The default is **Original stereo** (exact dry PCM). Select a profile and intensity during playback; changes ramp without restarting the receiver.
+
+| Profile | Intended sound |
+| --- | --- |
+| Original stereo | Unmodified decoded stereo |
+| Natural | Modest ambience enhancement |
+| Music | Balanced spatial enhancement |
+| Concert | Stronger existing room and stereo ambience |
+| Cinema | Moderately strong ambience with stronger transient protection |
+
+Intensity: 50%, 100% (default), 150%. Try Music at 100%, then Natural if the sound is too rear-heavy. Profiles and intensity persist per device. Return to Original stereo for conventional two-speaker playback or already-matrixed material.
+
+The processor analyzes channel balance, mid/side energy and transients, shapes only the added stereo-difference contribution (roughly 180 Hz–6.5 kHz), and injects it in opposite polarity on the two channels. The dry summed signal is preserved exactly; linked headroom bounds prevent digital clipping from the added ambience. Mono, hard-panned, and strongly opposite-phase material are protected, with smoothly changing gain and a ~40 ms wet/dry transition. There is no artificial reverb, new codec, additional buffering, or lookahead. Processing is performed once per PCM block on the existing AAudio writer, outside codec and queue locks; seek/flush/reopen reset its state. Only the ALAC path is processed: AAC (including mirroring) remains bit-exact dry.
+
+This is **original stereo matrix-compatible enhancement**, not a licensed Dolby Surround encoder, a discrete four-/five-channel upmixer, stem separation, or Dolby Atmos. Ordinary stereo can already activate Pro Logic; the additional phase-opposed ambience is intended to improve immersion, not guarantee separation. The passive software sum/difference reference tests verify cues and invariants; the Pioneer has active steering that must be validated by listening on real equipment. No automatic receiver calibration, center-width control, or loudness matching is included yet. Prefer lossless PCM, disable downstream stereo widening/virtual surround, and match receiver volume when comparing.
+
 ### Audio & performance (0.9.4 beta)
 
 Open **Settings → Audio & performance**. The native audio writer starts on the first audio input and opens hardware only when decoded PCM arrives. A fixed 32,768-frame stereo PCM FIFO (128 KiB, about 743 ms maximum) separates decoding from blocking AAudio writes. It drains immediately and is not an additional prebuffer target. Partial writes retry the unaccepted remainder. Sustained output failure causes bounded retries (250 ms to 4 seconds) and can discard stale or oldest audio to prevent unlimited delay. The receiver remains available; there may be an audible gap while hardware recovers. On sender flush/seek, queued PCM and codec/sink state are reset. After five seconds without PCM, the hardware output closes and reopens automatically on new audio.
@@ -109,7 +127,7 @@ Open **Settings → Audio & performance**. The native audio writer starts on the
 | Low latency | 125 ms |
 | Resilient | 350 ms |
 
-The actual AAudio buffer is device-dependent. For ALAC music, measured platform XRuns grow the buffer conservatively (up to 500 ms within device capacity), then sustained stable output lets it shrink toward its configured target. Changes apply the next time the audio output opens; AAC mirroring keeps the inherited 250 ms target to avoid intentional A/V timing changes. There is no DSP, resampling or new multichannel codec support in this update.
+The actual AAudio buffer is device-dependent. For ALAC music, measured platform XRuns grow the buffer conservatively (up to 500 ms within device capacity), then sustained stable output lets it shrink toward its configured target. Changes apply the next time the audio output opens; AAC mirroring keeps the inherited 250 ms target to avoid intentional A/V timing changes. The 0.9.4 buffer update does not alter PCM; the optional 0.9.5 spatial processor above is independent of the buffer profile. There is no new resampler or multichannel codec.
 
 **Visualizer sync:** automatic mode estimates sink presentation delay from AAudio timestamps or consumption counters and delays the visual history accordingly; apply a -200 to +500 ms trim. Manual mode accepts 0 to 500 ms. This compensates the graphics only, not sender audio/mirroring timing. The estimate is not a measurement of TV/HDMI/AVR/Govee or acoustic delay.
 

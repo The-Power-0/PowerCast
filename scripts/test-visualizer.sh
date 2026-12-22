@@ -16,3 +16,9 @@ trap 'rm -rf "$out"' EXIT
     -Itests/fake_android -Iapp/src/main/cpp app/src/main/cpp/audio_renderer_aaudio.cpp \
     app/src/main/cpp/visualizer.cpp tests/AudioWriterTest.cpp -o "$out/audio-writer-test"
 "$out/audio-writer-test"
+
+
+# Original matrix-compatible DSP and passive decode projection tests.
+"${CXX:-g++}" -std=c++17 -O2 -Wall -Wextra -Werror -Iapp/src/main/cpp \
+    tests/SpatialAudioTest.cpp -o "$out/spatial-audio-test"
+"$out/spatial-audio-test"

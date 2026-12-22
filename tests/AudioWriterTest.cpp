@@ -1,4 +1,6 @@
 #include "audio_renderer_aaudio.h"
+#include "spatial_audio.h"
+#include "ALACDecoder.h"
 #include "aaudio/AAudio.h"
 #include <algorithm>
 #include <atomic>
@@ -115,5 +117,43 @@ int main() {
     wait_for([&]{ return count()>previous && stat(0)==2; });
     fireplay_audio_shutdown();
     assert(opened.load()==closed.load());
-    std::cout<<"PowerCast simulated audio writer: PASS (lazy start, ordered short writes, timeout, disconnect/reopen, flush, teardown, AAC retry)\n";
+    // Process real decoded blocks once before partial writes. Compare every
+    // accepted stereo sample with an independent instance fed the same input.
+    constexpr int packets=32;
+    std::vector<int16_t> expected(352*2*packets);
+    ALACDecoder decoder;
+    uint8_t encoded=200;
+    BitBuffer bits;
+    BitBufferInit(&bits,&encoded,1);
+    for (int i=0;i<packets;++i) {
+        uint32_t decoded=0;
+        decoder.Decode(&bits,reinterpret_cast<uint8_t*>(expected.data()+i*704),352,2,&decoded);
+        assert(decoded==352);
+    }
+    const auto unprocessed=expected;
+    pc_audio::SpatialAudio reference;
+    reference.process(expected.data(),expected.size()/2,pc_audio::spatial_config(pc_audio::MUSIC,100));
+    assert(expected!=unprocessed);
+    const auto start=count();
+    fireplay_audio_set_spatial(pc_audio::MUSIC,100);
+    fireplay_audio_init();
+    short_once=1; zero_writes=2;
+    for (int i=0;i<packets;++i) push(200);
+    wait_for([&]{return count()==start+352*packets;});
+    {
+        std::lock_guard<std::mutex> lock(capture_lock);
+        assert(std::equal(expected.begin(),expected.end(),captured.begin()+start*2));
+    }
+    fireplay_audio_flush();
+    const auto after_flush=count();
+    for (int i=0;i<packets;++i) push(200);
+    wait_for([&]{return count()==after_flush+352*packets;});
+    {
+        std::lock_guard<std::mutex> lock(capture_lock);
+        assert(std::equal(expected.begin(),expected.end(),captured.begin()+after_flush*2));
+    }
+    fireplay_audio_shutdown();
+    fireplay_audio_set_spatial(pc_audio::STEREO,100);
+    assert(opened.load()==closed.load());
+    std::cout<<"PowerCast simulated audio writer: PASS (lazy start, ordered short writes, timeout, disconnect/reopen, flush, teardown, AAC retry, spatial writer and flush)\n";
 }

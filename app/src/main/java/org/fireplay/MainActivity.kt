@@ -36,6 +36,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         @JvmStatic external fun nativeVisualizerRead(values: FloatArray, analysis: Int): Boolean
         @JvmStatic external fun nativeVisualizerTiming(): Long
         @JvmStatic external fun nativeSetAudioProfile(profile: Int)
+        @JvmStatic external fun nativeSetSpatial(mode: Int, strength: Int)
         @JvmStatic external fun nativeAudioStats(): LongArray
         @JvmStatic external fun nativeGetTxtRecordsAirplay(): Map<String, String>
         @JvmStatic external fun nativeGetTxtRecordsRaop(): Map<String, String>

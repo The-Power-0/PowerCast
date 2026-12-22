@@ -1,5 +1,12 @@
 # PowerCast changelog
 
+## [0.9.5-beta] — 2026-12-22
+
+- Add optional adaptive, Pro Logic-compatible stereo music enhancement with Original stereo, Natural, Music, Concert and Cinema profiles and three intensity levels.
+- Preserve exact mono sum, bound linked stereo peaks, protect bass, hard-panned and anti-phase material, and smooth profile changes without adding a new buffer or thread.
+- Process ALAC PCM once on the native writer; preserve exact AAC/mirroring bypass and reset state on flush/reopen. Default off; settings persist per device.
+- Add passive sum/difference quality checks, host DSP regression and native writer partial-write/flush tests. Subjective listening, receiver active steering and Fire TV resource usage remain unverified.
+
 ## [0.9.4-beta] — 2026-12-22
 
 - Isolate the AAudio sink from RTP/codec callbacks with a fixed PCM FIFO and a lazy, single-owner hardware writer.

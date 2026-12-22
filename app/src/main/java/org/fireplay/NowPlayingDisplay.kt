@@ -440,7 +440,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         val options = arrayOf("Audio buffer · ${labels[profile]}",
             "Visualizer sync · ${if (autoSync) "Auto (output estimate)" else "Manual"}",
             "Visualizer delay adjustment · $offsetLabel",
-            "Audio diagnostics")
+            "Audio diagnostics", "Spatial audio · ${AudioPreferences.spatialLabels[AudioPreferences.spatialMode(activity)]}")
         dialog = AlertDialog.Builder(activity).setTitle("Audio & performance")
             .setItems(options) { _, which ->
                 when (which) {
@@ -468,8 +468,46 @@ class NowPlayingDisplay(private val activity: Activity) {
                         }
                     }
                     3 -> audioDiagnostics()
+                    4 -> spatialSettings()
                 }
             }.setNegativeButton("Close", null).show()
+    }
+
+    private fun spatialSettings() {
+        val mode = AudioPreferences.spatialMode(activity)
+        val strength = AudioPreferences.spatialStrength(activity)
+        val options = arrayOf(
+            "Music profile · ${AudioPreferences.spatialLabels[mode]}",
+            "Surround intensity · ${strength}%",
+            "About matrix-compatible audio")
+        dialog = AlertDialog.Builder(activity).setTitle("Spatial audio (beta)")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        dialog = AlertDialog.Builder(activity).setTitle("Spatial music profile")
+                            .setSingleChoiceItems(AudioPreferences.spatialLabels, mode) { d, selected ->
+                                AudioPreferences.setSpatial(activity, selected, strength)
+                                d.dismiss()
+                                spatialSettings()
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                    1 -> {
+                        val strengths = AudioPreferences.spatialStrengths
+                        dialog = AlertDialog.Builder(activity).setTitle("Surround intensity")
+                            .setSingleChoiceItems(strengths.map { "${it}%" }.toTypedArray(),
+                                strengths.indexOf(strength)) { d, selected ->
+                                AudioPreferences.setSpatial(activity, mode, strengths[selected])
+                                d.dismiss()
+                                spatialSettings()
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                    2 -> {
+                        dialog = AlertDialog.Builder(activity).setTitle("Spatial audio")
+                            .setMessage("For ALAC stereo music sent to a matrix-surround receiver (e.g. original Pro Logic). Select ordinary Pro Logic on the receiver and keep the TV audio in stereo PCM. Natural is subtle; Music is balanced; Concert is wider; Cinema favors stable transients. Original stereo disables processing. Changes apply during playback. AAC/mirroring is unchanged. This is not a discrete 5.1 or Atmos encoder.")
+                            .setPositiveButton("OK") { _, _ -> spatialSettings() }.show()
+                    }
+                }
+            }.setNegativeButton("Back") { _, _ -> audioSettings() }.show()
     }
 
     private fun audioDiagnostics() {

@@ -13,4 +13,22 @@ object AudioPreferences {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("profile", choice).apply()
         MainActivity.nativeSetAudioProfile(choice)
     }
+    val spatialLabels = arrayOf("Original stereo", "Natural", "Music", "Concert", "Cinema")
+    val spatialStrengths = intArrayOf(50, 100, 150)
+    fun spatialMode(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getInt("spatial_mode", 0).coerceIn(0, spatialLabels.lastIndex)
+
+    fun spatialStrength(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getInt("spatial_strength", 100).let { if (it in spatialStrengths) it else 100 }
+
+    fun applySpatial(context: Context) =
+        MainActivity.nativeSetSpatial(spatialMode(context), spatialStrength(context))
+
+    fun setSpatial(context: Context, mode: Int, strength: Int) {
+        val m = mode.coerceIn(0, spatialLabels.lastIndex)
+        val s = if (strength in spatialStrengths) strength else 100
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("spatial_mode", m).putInt("spatial_strength", s).apply()
+        MainActivity.nativeSetSpatial(m, s)
+    }
 }

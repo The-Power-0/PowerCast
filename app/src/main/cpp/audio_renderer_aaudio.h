@@ -11,6 +11,7 @@ void fireplay_audio_flush();
 void fireplay_audio_push_alac(const uint8_t *encoded, int encoded_len);
 void fireplay_audio_push_aac_eld(const uint8_t *encoded, int encoded_len);
 void fireplay_audio_set_profile(int profile);
+void fireplay_audio_set_spatial(int mode, int strength);
 int fireplay_audio_delay_ms();
 // state, xruns, recoveries, dropped PCM frames, short writes, output errors,
 // queued PCM frames, actual sink buffer frames, estimated output delay (ms),

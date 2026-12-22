@@ -2,6 +2,7 @@
 // the bounded PCM queue isolates RTP and MediaCodec from blocking AAudio I/O.
 #include "audio_renderer_aaudio.h"
 #include "audio_buffer.h"
+#include "spatial_audio.h"
 #include "visualizer.h"
 #include <ALACDecoder.h>
 #include <ALACBitUtilities.h>
@@ -54,6 +55,7 @@ int64_t aac_pts_frames = 0; // control lock
 unsigned aac_failures = 0; // control lock
 Clock::time_point aac_retry{};
 
+std::atomic<int> spatial{spatial_config(STEREO, 100)};
 std::atomic<int> profile{BALANCED}, output_state{IDLE}, sink_buffer{0}, delay{-1}, queued{0};
 std::atomic<uint32_t> xruns{0}, recoveries{0}, drops{0}, short_writes{0},
     output_errors{0}, decoder_errors{0}, input_drops{0};
@@ -171,6 +173,7 @@ void discard_pending_locked() {
 
 void output_loop() {
     Sink sink;
+    SpatialAudio matrix;
     uint32_t seen = 0;
     unsigned failures = 0;
     auto retry_at = Clock::time_point{};
@@ -182,6 +185,7 @@ void output_loop() {
             if (stopping) break;
             if (seen != generation) {
                 seen = generation;
+                matrix.reset();
                 failures = 0; retry_at = Clock::time_point{};
                 lock.unlock();
                 sink.close();
@@ -196,6 +200,7 @@ void output_loop() {
                         continue;
                     lock.unlock();
                     sink.close();
+                    matrix.reset();
                     output_state.store(IDLE);
                     powercast_visualizer_reset();
                 } else {
@@ -226,6 +231,7 @@ void output_loop() {
                 continue;
             }
             // Treat reopening as successful only after real PCM is accepted.
+            matrix.reset();
             output_state.store(failures ? RECOVERING : RUNNING);
         }
 
@@ -237,6 +243,8 @@ void output_loop() {
             queued.store(static_cast<int>(queue.size()));
         }
         if (!frames) continue;
+        // Process once, before partial-write retries. AAC/mirroring stays dry.
+        matrix.process(block.data(), frames, spatial.load(), sink.is_mirror);
         WriteProgress progress(frames);
         for (;;) {
             {
@@ -504,6 +512,7 @@ void fireplay_audio_push_aac_eld(const uint8_t *encoded, int length) {
     }
 }
 
+void fireplay_audio_set_spatial(int mode, int strength) { spatial.store(spatial_config(mode, strength)); }
 void fireplay_audio_set_profile(int value) { profile.store(std::clamp(value, 0, 2)); }
 int fireplay_audio_delay_ms() { return delay.load(); }
 void fireplay_audio_stats(int64_t stats[PC_AUDIO_STATS]) {
