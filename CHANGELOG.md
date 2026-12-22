@@ -1,6 +1,6 @@
 # PowerCast changelog
 
-## [0.9.1-beta] — in development
+## [0.9.1-beta] — 2026-12-21
 
 - Redesign the Now Playing layout with artwork-driven gradients, soft artwork and solid backgrounds.
 - Persist brightness, saturation, minimal UI and transition preferences; settings accessible from a TV remote.

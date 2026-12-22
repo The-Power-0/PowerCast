@@ -17,8 +17,8 @@ Open **Display settings** from the waiting screen or Now Playing. Press Menu on 
 
 ### Installation and beta status
 
-Use the signed universal update APK when published. Package ID, SDK floor and existing release signing key are unchanged. Stop other AirPlay receivers using port 7000.
+Download `PowerCast-v0.9.1-beta.apk`, verify it against `SHA256SUMS`, then install it as an in-place update over the official 0.9.0 beta. Package ID, SDK floor and existing release signing key are unchanged. Stop other AirPlay receivers using port 7000.
 
-Progress availability and accuracy depend on sender behavior; it is a read-only estimate based on sender metadata and incoming packets. Fire TV visual layout, rapid skips, pause/seek behavior, audio/video compatibility and performance require physical-device validation before a public release.
+Progress availability and accuracy depend on sender behavior; it is a read-only estimate based on sender metadata and incoming packets. Fire TV visual layout, rapid skips, pause/seek behavior, audio/video compatibility and performance still require physical-device validation; this is a prerelease, not a verified stable build. Android build and ABI verification passed.
 
 Based on [FirePlay](https://github.com/jimnoneill/FirePlay) and its upstream components; GPL-3.0.
