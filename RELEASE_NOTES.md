@@ -1,24 +1,24 @@
-## PowerCast 0.9.0 Beta
+## PowerCast 0.9.1 Beta — Now Playing
 
-The first public prerelease of PowerCast, an independently maintained FirePlay fork in The Power ecosystem.
+A new artwork-driven TV listening experience, retaining the native AirPlay receiver and original audio/video playback pipeline.
 
-### What's included
+### What's new
 
-- Native AirPlay receiver for compatible iPhone audio sources, including Apple Music.
-- Now Playing display with sender-provided artwork, title, artist and album.
-- Dominant album-art color backgrounds with automatic text contrast and a branded fallback.
-- Stable, distinct receiver names for multiple Fire TVs on one network.
-- Native ARMv7 and ARM64 support in one standalone APK.
-- Coordinated red Vinyl Cast branding and Home Assistant ADB launch support.
+- Artwork-derived two-color gradients, a soft artwork background and solid color mode.
+- A larger, TV-safe album cover, adaptive title sizing and short artwork/background transitions.
+- Persistent display settings: four brightness levels, four saturation levels, minimal interface, and optional transitions.
+- Playback position and duration when valid AirPlay progress is reported. The position follows the received RTP audio clock, not a free-running timer.
+- Identical artwork packets skip redundant decoding; explicitly matching album metadata can retain its artwork during track changes.
+- No continuous animated backgrounds or spectrum analysis in this beta; progress checks run only while the foreground player is visible.
 
-### Installation
+### Controls
 
-Download `PowerCast-v0.9.0-beta.apk` and verify it against `SHA256SUMS`. Sideload it on Fire OS 7 or newer (Android 9 / API 28+), stop FirePlay or another receiver on port 7000, and open PowerCast. Select the unique receiver name in the iPhone's AirPlay picker.
+Open **Display settings** from the waiting screen or Now Playing. Press Menu on the Fire TV remote to reopen the settings; in minimal mode, Select/OK works too.
 
-This release uses a dedicated persistent signing key. Debug builds may need to be uninstalled before installing the official APK.
+### Installation and beta status
 
-### Beta status
+Use the signed universal update APK when published. Package ID, SDK floor and existing release signing key are unchanged. Stop other AirPlay receivers using port 7000.
 
-CI validates the build, metadata tests, APK signature, supported ABIs and minimum SDK. Real-world Fire TV playback, artwork transitions and long-running stability still require testing. Sender-provided metadata and artwork availability vary. FairPlay DRM-protected video is not supported.
+Progress availability and accuracy depend on sender behavior; it is a read-only estimate based on sender metadata and incoming packets. Fire TV visual layout, rapid skips, pause/seek behavior, audio/video compatibility and performance require physical-device validation before a public release.
 
 Based on [FirePlay](https://github.com/jimnoneill/FirePlay) and its upstream components; GPL-3.0.

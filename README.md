@@ -35,7 +35,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 **[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Current beta:** `0.9.0-beta` (versionCode 900). This is the initial public beta series; physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current public beta:** `0.9.0-beta` (versionCode 900). **Next beta in development:** `0.9.1-beta` (versionCode 901), featuring the redesigned Now Playing experience below. Physical validation of the new display is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -59,7 +59,7 @@ A matching package ID and signing certificate are required for an in-place updat
 | --- | --- |
 | **Native AirPlay playback** | Receive compatible sender audio using FirePlay's inherited UxPlay, ALAC and AAudio pipeline; no Flutter or WebView. |
 | **Now Playing** | Display the current song title, artist, album and cover art supplied by the sender. |
-| **Adaptive artwork color** | Derive the background from the cover's dominant color and automatically select contrasting text. |
+| **Adaptive artwork color** | Choose an album gradient, soft artwork or solid color background with configurable brightness and saturation (0.9.1). |
 | **Multi-room discovery** | Independently advertised receiver names and stable per-install identities, so several PowerCast devices can coexist on the same LAN. |
 | **TV-first design** | Landscape layout, large readable track information, custom launcher tile and a branded fallback when artwork is unavailable. |
 | **Resource-conscious processing** | Bounded artwork payloads, downsampled decoding on a background worker, stale-result rejection and no continuous metadata polling. |
@@ -81,12 +81,22 @@ Start playback on your iPhone, select your PowerCast receiver in AirPlay, and ke
 
 Artwork and metadata availability depend on the sending app and the AirPlay session. PowerCast does not scrape lyrics, use your streaming account credentials or query a third-party metadata database.
 
+### Display settings (0.9.1 beta)
+
+Open **Display settings** from the idle screen or Now Playing, or use Menu on your Fire TV remote. When minimal mode is enabled, press Select/OK or Menu to access settings again.
+
+- **Album gradient:** a multi-color background derived from the cover.
+- **Soft artwork:** a very small, filtered copy of the art fills the screen; no video or full-screen blur rendering.
+- **Solid color:** a single artwork-derived background.
+- Choose brightness (25/50/75/100%), saturation (0/70/100/130%), transitions and minimal interface. Preferences persist on each Fire TV.
+- Progress/duration appear only when the sender supplies valid RTP progress. The display estimates position from received audio timestamps and does not provide seeking controls. It may freeze pending a fresh sender report after a seek or pause.
+
 <details>
 <summary><strong>How the native receiver handles updates</strong></summary>
 
 AirPlay's DMAP metadata and cover-art callbacks are surfaced from the inherited C/C++ receiver into the Kotlin interface. The app parses bounded metadata, decodes cover art on a background worker and computes its dominant color with a quantized histogram. The UI uses automatically contrasting text for dark or light covers.
 
-The receiver doesn't need to re-render a video background or periodically poll the sender. Real hardware testing is still needed to verify rapid track transitions, artwork arrival order and long-running performance.
+The receiver doesn't need to re-render a video background or periodically poll the sender. In 0.9.1, it extracts a second distinct artwork color, uses a tiny filtered artwork thumbnail for the soft background option, and animates only short transitions. Identical artwork packets skip decoding. A once-per-second UI update reads the native RTP clock only while valid progress is visible; actual audio/video decoding is unchanged. Real hardware testing is still needed to verify rapid track transitions, artwork arrival order, timeline accuracy and long-running performance.
 
 </details>
 

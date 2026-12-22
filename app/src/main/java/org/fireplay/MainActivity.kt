@@ -7,26 +7,20 @@ import android.os.Bundle
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Surface
+import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.TextView
-import android.graphics.Color
-import androidx.core.graphics.ColorUtils
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private lateinit var surfaceView: SurfaceView
     private lateinit var splash: View
     private lateinit var nowPlaying: View
-    private lateinit var cover: ImageView
-    private lateinit var title: TextView
-    private lateinit var artist: TextView
-    private lateinit var album: TextView
-    private lateinit var status: TextView
+    private lateinit var display: NowPlayingDisplay
     private lateinit var receiver: TextView
     private val stateListener: (NowPlaying.State) -> Unit = { render(it) }
 
@@ -37,6 +31,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         @JvmStatic external fun nativeStart(name: String, airplayPort: Int, raopPort: Int, mac: String, pi: String, keyFile: String): Int
         @JvmStatic external fun nativeStop()
         @JvmStatic external fun nativeSetSurface(surface: Surface?)
+        @JvmStatic external fun nativeLatestAudioRtp(): Long
         @JvmStatic external fun nativeGetTxtRecordsAirplay(): Map<String, String>
         @JvmStatic external fun nativeGetTxtRecordsRaop(): Map<String, String>
 
@@ -48,6 +43,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         @JvmStatic fun onReceiverDisconnected() = NowPlaying.disconnected()
         @JvmStatic fun onAudioMetadata(bytes: ByteArray) = NowPlaying.metadata(bytes)
         @JvmStatic fun onAudioArtwork(bytes: ByteArray) = NowPlaying.artwork(bytes)
+        @JvmStatic fun onAudioProgress(start: Long, current: Long, end: Long, anchor: Long) =
+            NowPlaying.progress(start, current, end, anchor)
         @JvmStatic fun onAudioArtworkCleared() = NowPlaying.clearArtwork()
         @JvmStatic fun onVideoSizeChanged(width: Int, height: Int) {
             instance?.runOnUiThread { instance?.applyAspectRatio(width, height) }
@@ -81,20 +78,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         surfaceView = findViewById(R.id.surface)
         splash = findViewById(R.id.splash)
         nowPlaying = findViewById(R.id.now_playing)
-        cover = findViewById(R.id.cover)
-        title = findViewById(R.id.song_title)
-        artist = findViewById(R.id.song_artist)
-        album = findViewById(R.id.song_album)
-        status = findViewById(R.id.playback_status)
         receiver = findViewById(R.id.receiver_name)
-        // Responsive square cover, with TV-safe margins and remaining space
-        // reserved for long song titles.
-        nowPlaying.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-            val size = minOf((bottom - top) * 62 / 100, (right - left) * 38 / 100)
-            if (size > 0 && (cover.layoutParams.width != size || cover.layoutParams.height != size)) {
-                cover.layoutParams = cover.layoutParams.apply { width = size; height = size }
-            }
-        }
+        display = NowPlayingDisplay(this)
         NowPlaying.attach(stateListener)
         surfaceView.holder.addCallback(this)
         instance = this
@@ -108,32 +93,42 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        display.pause()
         NowPlaying.detach(stateListener)
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        display.resume()
+    }
+
+    override fun onPause() {
+        display.pause()
+        super.onPause()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        // Menu is always available from the audio or idle screens. The center
+        // button is also a shortcut when the minimal interface hides controls.
+        if (keyCode == KeyEvent.KEYCODE_MENU ||
+            ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
+                nowPlaying.visibility == View.VISIBLE &&
+                findViewById<View>(R.id.playback_header).visibility == View.GONE)) {
+            if (splash.visibility == View.VISIBLE || nowPlaying.visibility == View.VISIBLE) {
+                if (event.repeatCount == 0) display.settings()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun render(state: NowPlaying.State) {
         receiver.text = state.receiver
         splash.visibility = if (!state.connected && !state.video) View.VISIBLE else View.GONE
         nowPlaying.visibility = if (state.connected && !state.video) View.VISIBLE else View.GONE
-        if (!state.connected || state.video) return
-
-        val color = state.color
-        nowPlaying.setBackgroundColor(color)
-        val foreground = if (ColorUtils.calculateContrast(Color.WHITE, color) >=
-            ColorUtils.calculateContrast(Color.BLACK, color)) Color.WHITE else Color.BLACK
-        title.setTextColor(foreground)
-        artist.setTextColor(foreground)
-        album.setTextColor(foreground)
-        status.setTextColor(foreground)
-        title.text = state.title.ifBlank { "AirPlay audio" }
-        artist.text = state.artist
-        artist.visibility = if (state.artist.isBlank()) View.GONE else View.VISIBLE
-        album.text = state.album
-        album.visibility = if (state.album.isBlank()) View.GONE else View.VISIBLE
-        if (state.artwork == null) cover.setImageResource(R.drawable.powercast_mark)
-        else cover.setImageBitmap(state.artwork)
+        display.update(state)
     }
 
     private fun scheduleAutoStart() {
