@@ -1,0 +1,1 @@
+Six display modes: Classic, Atmosphere, Vinyl, Spectrum, Night and Party. Real stereo frequency and bass analysis, configurable frame rate and reactivity, per-device persistence, and automatic idle/hidden analysis shutdown. Physical Fire TV validation pending.

@@ -3,6 +3,7 @@ package org.fireplay
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -18,10 +19,19 @@ import java.util.Locale
 
 /** Activity-owned visual renderer. Does no work when the receiver UI is hidden. */
 class NowPlayingDisplay(private val activity: Activity) {
+    private enum class Mode(val label: String, val reactive: Boolean) {
+        CLASSIC("Classic", false), ATMOSPHERE("Atmosphere", true), VINYL("Vinyl", true),
+        SPECTRUM("Spectrum", true), NIGHT("Night", false), PARTY("Party", true)
+    }
     private val container = activity.findViewById<View>(R.id.now_playing)
     private val header = activity.findViewById<View>(R.id.playback_header)
     private val body = activity.findViewById<View>(R.id.playback_body)
     private val cover = activity.findViewById<ImageView>(R.id.cover)
+    private val coverFrame = activity.findViewById<View>(R.id.cover_frame)
+    private val content = activity.findViewById<View>(R.id.playback_content)
+    private val ambient = activity.findViewById<AmbientVisualizerView>(R.id.ambient_visualizer)
+    private val spectrum = activity.findViewById<SpectrumVisualizerView>(R.id.spectrum_visualizer)
+    private val vinyl = activity.findViewById<VinylVisualizerView>(R.id.vinyl_visualizer)
     private val title = activity.findViewById<TextView>(R.id.song_title)
     private val artist = activity.findViewById<TextView>(R.id.song_artist)
     private val album = activity.findViewById<TextView>(R.id.song_album)
@@ -36,6 +46,20 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var saturation = prefs.getInt("saturation", 100).coerceIn(0, 150)
     private var minimal = prefs.getBoolean("minimal", false)
     private var transitions = prefs.getBoolean("transitions", true)
+    private var mode = Mode.values().firstOrNull { it.name == prefs.getString("visualizer_mode", "CLASSIC") }
+        ?: Mode.CLASSIC
+    private var fps = prefs.getInt("visualizer_fps", 24).let { if (it in listOf(15,24,30)) it else 24 }
+    private var intensity = prefs.getInt("visualizer_intensity", 100).coerceIn(25,150)
+    private val dynamics = VisualizerDynamics()
+    private val visualizer = VisualizerController { samples, receiving, time ->
+        dynamics.update(samples, receiving, time, intensity/100f)
+        when (mode) {
+            Mode.ATMOSPHERE, Mode.PARTY -> ambient.frame(dynamics)
+            Mode.VINYL -> vinyl.frame(dynamics)
+            Mode.SPECTRUM -> spectrum.frame(dynamics)
+            else -> Unit
+        }
+    }
     private var active = false
     private var visible = false
     private var state = NowPlaying.State()
@@ -51,7 +75,7 @@ class NowPlayingDisplay(private val activity: Activity) {
     // One tick per second only while a known timeline is visible.
     private val tick = object : Runnable {
         override fun run() {
-            if (!active || !visible || minimal || state.progress == null) return
+            if (!active || !visible || !showProgress() || state.progress == null) return
             renderProgress()
             panel.postDelayed(this, 1000)
         }
@@ -59,13 +83,52 @@ class NowPlayingDisplay(private val activity: Activity) {
 
     init {
         body.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            val size = minOf((b - t) * 87 / 100, (r - l) * 37 / 100)
-            if (size > 0 && (cover.layoutParams.width != size || cover.layoutParams.height != size)) {
-                cover.layoutParams = cover.layoutParams.apply { width = size; height = size }
-            }
+            resizeCover(r-l,b-t)
         }
         activity.findViewById<View>(R.id.playing_settings).setOnClickListener { settings() }
         activity.findViewById<View>(R.id.idle_settings).setOnClickListener { settings() }
+    }
+
+    private fun resizeCover(w: Int = body.width, h: Int = body.height) {
+        val heightPercent = if (mode == Mode.NIGHT) 52 else 87
+        val widthPercent = if (mode == Mode.NIGHT) 23 else 37
+        val size = minOf(h*heightPercent/100,w*widthPercent/100)
+        if (size > 0 && (coverFrame.layoutParams.width != size || coverFrame.layoutParams.height != size))
+            coverFrame.layoutParams = coverFrame.layoutParams.apply { width=size; height=size }
+    }
+
+    private fun showProgress() = !minimal && mode != Mode.NIGHT && mode != Mode.PARTY
+
+    private fun stopVisualizer() {
+        visualizer.stop()
+        dynamics.reset()
+        ambient.frame(dynamics); spectrum.frame(dynamics); vinyl.frame(dynamics)
+    }
+
+    private fun updateMode(force: Boolean, themeChanged: Boolean, artChanged: Boolean) {
+        val party = mode == Mode.PARTY
+        val night = mode == Mode.NIGHT
+        val vinylMode = mode == Mode.VINYL
+        val ambientMode = mode == Mode.ATMOSPHERE || party
+        content.visibility = if (party) View.GONE else View.VISIBLE
+        header.visibility = if (party || minimal) View.GONE else View.VISIBLE
+        cover.visibility = if (vinylMode) View.GONE else View.VISIBLE
+        vinyl.visibility = if (vinylMode) View.VISIBLE else View.GONE
+        ambient.visibility = if (ambientMode) View.VISIBLE else View.GONE
+        spectrum.visibility = if (mode == Mode.SPECTRUM) View.VISIBLE else View.GONE
+        if (force || themeChanged) {
+            if (ambientMode) ambient.theme(state.color,state.accent,brightness,saturation,party)
+            if (mode == Mode.SPECTRUM) spectrum.theme(state.color,state.accent,brightness,saturation)
+        }
+        if (vinylMode && (force || artChanged || themeChanged)) vinyl.artwork(state.artwork,state.accent)
+        else if (!vinylMode && force) vinyl.artwork(null, VisualTheme.FALLBACK)
+        if (force) {
+            title.setTextColor(if (night) 0xffa8a8ad.toInt() else Color.WHITE)
+            artist.setTextColor(if (night) 0xff929299.toInt() else 0xfff5f5f5.toInt())
+            album.setTextColor(if (night) 0xff82828a.toInt() else 0xffeeeeee.toInt())
+            resizeCover()
+        }
+        visualizer.configure(active && visible && mode.reactive, fps)
     }
 
     fun resume() {
@@ -75,6 +138,7 @@ class NowPlayingDisplay(private val activity: Activity) {
 
     fun pause() {
         active = false
+        stopVisualizer()
         panel.removeCallbacks(tick)
         finishAnimations()
         dialog?.dismiss()
@@ -97,6 +161,8 @@ class NowPlayingDisplay(private val activity: Activity) {
         val wasVisible = visible
         visible = show
         if (!show) {
+            if (wasVisible) stopVisualizer()
+            vinyl.artwork(null, VisualTheme.FALLBACK)
             panel.removeCallbacks(tick)
             finishAnimations()
             // Release prior artwork and animated drawables on disconnect/video.
@@ -126,12 +192,16 @@ class NowPlayingDisplay(private val activity: Activity) {
             title.text = song
             // Keep two lines even for unusually long titles; no ticker or marquee.
             title.textSize = when {
+                mode == Mode.SPECTRUM && song.length > 50 -> 24f
+                mode == Mode.SPECTRUM -> 31f
                 song.length > 90 -> 25f
                 song.length > 55 -> 30f
                 song.length > 30 -> 34f
                 else -> 38f
             }
             artist.text = value.artist
+            artist.textSize = if (mode == Mode.SPECTRUM) 19f else 24f
+            album.textSize = if (mode == Mode.SPECTRUM) 15f else 18f
             artist.visibility = if (value.artist.isBlank()) View.GONE else View.VISIBLE
             album.text = value.album
             album.visibility = if (value.album.isBlank()) View.GONE else View.VISIBLE
@@ -141,11 +211,11 @@ class NowPlayingDisplay(private val activity: Activity) {
                 details.animate().alpha(1f).setDuration(250).start()
             }
         }
-        header.visibility = if (minimal) View.GONE else View.VISIBLE
+        updateMode(force || previous == null, themeChanged, artChanged)
         applied = value
         panel.removeCallbacks(tick)
         renderProgress()
-        if (!minimal && value.progress != null) panel.postDelayed(tick, 1000)
+        if (showProgress() && value.progress != null) panel.postDelayed(tick, 1000)
     }
 
     private fun applyBackground(value: NowPlaying.State, animate: Boolean) {
@@ -153,6 +223,8 @@ class NowPlayingDisplay(private val activity: Activity) {
         val secondary = VisualTheme.grade(value.accent, brightness, saturation)
         val soft = value.softArtwork
         val next: Drawable = when {
+            mode == Mode.NIGHT -> ColorDrawable(VisualTheme.grade(value.color,minOf(brightness,18),50))
+            mode == Mode.PARTY -> ColorDrawable(Color.BLACK)
             style == 2 -> ColorDrawable(primary)
             style == 1 && soft != null -> {
                 val width = soft.width
@@ -209,9 +281,9 @@ class NowPlayingDisplay(private val activity: Activity) {
 
     private fun renderProgress() {
         val progress = state.progress
-        panel.visibility = if (progress != null && !minimal) View.VISIBLE else View.GONE
+        panel.visibility = if (progress != null && showProgress()) View.VISIBLE else View.GONE
         if (progress == null) { displayedProgress = null; displayedPosition = 0; return }
-        if (minimal) return
+        if (!showProgress()) return
         val length = progress.durationMillis()
         val position = progress.elapsedMillis(MainActivity.nativeLatestAudioRtp()).coerceIn(0, length)
         // A new sender report can legitimately move backwards (seek). Between
@@ -235,7 +307,8 @@ class NowPlayingDisplay(private val activity: Activity) {
     private fun applySettings() {
         prefs.edit().putInt("background", style).putInt("brightness", brightness)
             .putInt("saturation", saturation).putBoolean("minimal", minimal)
-            .putBoolean("transitions", transitions).apply()
+            .putBoolean("transitions", transitions).putString("visualizer_mode",mode.name)
+            .putInt("visualizer_fps",fps).putInt("visualizer_intensity",intensity).apply()
         if (visible && active) {
             finishAnimations()
             update(state, true)
@@ -245,28 +318,41 @@ class NowPlayingDisplay(private val activity: Activity) {
     fun settings() {
         if (state.video || !active || dialog?.isShowing == true) return
         val styles = arrayOf("Album gradient", "Soft artwork", "Solid color")
-        val menu = arrayOf("Background · ${styles[style]}", "Brightness · ${brightness}%",
-            "Saturation · ${saturation}%", "Minimal interface · ${if (minimal) "On" else "Off"}",
+        val menu = arrayOf("Visualization · ${mode.label}", "Background · ${styles[style]}",
+            "Brightness · ${brightness}%", "Saturation · ${saturation}%",
+            "Reactivity · ${intensity}%", "Visualizer frame rate · ${fps} FPS",
+            "Minimal interface · ${if (minimal) "On" else "Off"}",
             "Transitions · ${if (transitions) "On" else "Off"}", "Reset display defaults")
         dialog = AlertDialog.Builder(activity).setTitle("PowerCast display")
             .setItems(menu) { _, which ->
                 when (which) {
-                    0 -> choose("Background", styles, style) { style = it }
-                    1 -> {
-                        val levels = intArrayOf(25, 50, 75, 100)
-                        choose("Brightness", levels.map { "${it}%" }.toTypedArray(),
-                            levels.indexOf(brightness)) { brightness = levels[it] }
+                    0 -> choose("Visualization", Mode.values().map { it.label }.toTypedArray(), mode.ordinal) {
+                        if (mode != Mode.values()[it]) { stopVisualizer(); mode=Mode.values()[it] }
                     }
+                    1 -> choose("Background", styles, style) { style = it }
                     2 -> {
-                        val levels = intArrayOf(0, 70, 100, 130)
-                        choose("Saturation", levels.map { "${it}%" }.toTypedArray(),
-                            levels.indexOf(saturation)) { saturation = levels[it] }
+                        val levels=intArrayOf(25,50,75,100)
+                        choose("Brightness",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(brightness)) { brightness=levels[it] }
                     }
-                    3 -> { minimal = !minimal; applySettings() }
-                    4 -> { transitions = !transitions; applySettings() }
+                    3 -> {
+                        val levels=intArrayOf(0,70,100,130)
+                        choose("Saturation",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(saturation)) { saturation=levels[it] }
+                    }
+                    4 -> {
+                        val levels=intArrayOf(25,50,100,150)
+                        choose("Audio reactivity",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(intensity)) { intensity=levels[it] }
+                    }
                     5 -> {
-                        style = 0; brightness = 75; saturation = 100
-                        minimal = false; transitions = true; applySettings()
+                        val rates=intArrayOf(15,24,30)
+                        choose("Visualizer frame rate",rates.map { "${it} FPS" }.toTypedArray(),rates.indexOf(fps)) { fps=rates[it] }
+                    }
+                    6 -> { minimal=!minimal; applySettings() }
+                    7 -> { transitions=!transitions; applySettings() }
+                    8 -> {
+                        stopVisualizer()
+                        mode=Mode.CLASSIC; fps=24; intensity=100
+                        style=0; brightness=75; saturation=100
+                        minimal=false; transitions=true; applySettings()
                     }
                 }
             }.setNegativeButton("Close", null).show()

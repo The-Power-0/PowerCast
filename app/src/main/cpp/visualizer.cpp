@@ -1,0 +1,162 @@
+#include "visualizer.h"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+
+namespace {
+constexpr int N = 1024;
+constexpr float RATE = 22050.0f; // 44.1kHz PCM, averaged in pairs.
+constexpr float PI = 3.14159265358979323846f;
+std::atomic<bool> enabled{false};
+std::atomic<uint32_t> epoch{1};
+std::atomic_flag gate = ATOMIC_FLAG_INIT;
+
+// All state below is accessed only while holding the nonblocking gate.
+std::array<int16_t, N> left{}, right{};
+uint32_t ring_epoch = 0, serial = 0, consumed = 0;
+int cursor = 0, count = 0, pending_l = 0, pending_r = 0;
+bool have_pending = false;
+
+struct TryGate {
+    bool acquired = !gate.test_and_set(std::memory_order_acquire);
+    ~TryGate() { if (acquired) gate.clear(std::memory_order_release); }
+};
+
+void synchronize_epoch(uint32_t e) {
+    if (e == ring_epoch) return;
+    ring_epoch = e;
+    count = cursor = 0;
+    serial = consumed = 0;
+    have_pending = false;
+}
+
+// Immutable FFT tables constructed once on the worker, never in the producer.
+struct Tables {
+    std::array<float, N> window{};
+    std::array<float, N/2> cosines{}, sines{};
+    Tables() {
+        for (int i=0; i<N; ++i) window[i] = 0.5f - 0.5f * std::cos(2*PI*i/(N-1));
+        for (int i=0; i<N/2; ++i) {
+            cosines[i] = std::cos(-2*PI*i/N);
+            sines[i] = std::sin(-2*PI*i/N);
+        }
+    }
+};
+const Tables &tables() { static const Tables t; return t; }
+
+void fft(const std::array<int16_t,N> &samples, std::array<float,N/2> &power, bool add) {
+    const auto &t = tables();
+    std::array<float,N> re{}, im{};
+    for (int i=0, j=0; i<N; ++i) {
+        re[j] = samples[i] * (1.0f/32768.0f) * t.window[i];
+        int bit = N >> 1;
+        for (; bit && (j & bit); bit >>= 1) j ^= bit;
+        j ^= bit;
+    }
+    for (int len=2; len<=N; len<<=1) {
+        int half=len/2, stride=N/len;
+        for (int i=0; i<N; i+=len) for (int j=0; j<half; ++j) {
+            const int k=j*stride, a=i+j, b=a+half;
+            const float tr=re[b]*t.cosines[k]-im[b]*t.sines[k];
+            const float ti=re[b]*t.sines[k]+im[b]*t.cosines[k];
+            re[b]=re[a]-tr; im[b]=im[a]-ti;
+            re[a]+=tr; im[a]+=ti;
+        }
+    }
+    for (int i=1; i<N/2; ++i) {
+        const float m = (re[i]*re[i] + im[i]*im[i]) * (16.0f/(N*N));
+        if (add) power[i] = (power[i] + m) * 0.5f;
+        else power[i] = m;
+    }
+}
+
+float band_power(const std::array<float,N/2> &power, float low, float high) {
+    int lo = std::clamp(static_cast<int>(std::ceil(low*N/RATE)), 1, N/2-1);
+    int hi = std::clamp(static_cast<int>(std::ceil(high*N/RATE))-1, lo, N/2-1);
+    float peak = 0;
+    for (int i=lo; i<=hi; ++i) peak = std::max(peak, power[i]);
+    return peak;
+}
+}
+
+void powercast_visualizer_enable(bool value) {
+    // Reset on every actual change; no lock is taken by the lifecycle caller.
+    if (enabled.exchange(value, std::memory_order_acq_rel) != value)
+        epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void powercast_visualizer_reset() {
+    epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void powercast_visualizer_push(const void *pcm, int frames) {
+    if (!enabled.load(std::memory_order_acquire) || !pcm || frames <= 0) return;
+    TryGate lock;
+    if (!lock.acquired || !enabled.load(std::memory_order_acquire)) return;
+    const uint32_t e = epoch.load(std::memory_order_acquire);
+    synchronize_epoch(e);
+    // Keep at most the most recent 2048 source frames in a call. Buffers
+    // are stereo signed 16-bit; memcpy also supports unaligned AAC output.
+    auto *bytes = static_cast<const uint8_t *>(pcm);
+    if (frames > 2*N) {
+        bytes += static_cast<size_t>(frames - 2*N) * 4;
+        frames = 2*N;
+        have_pending = false;
+    }
+    for (int i=0; i<frames; ++i, bytes+=4) {
+        int16_t l, r;
+        std::memcpy(&l, bytes, 2); std::memcpy(&r, bytes+2, 2);
+        if (!have_pending) {
+            pending_l=l; pending_r=r; have_pending=true;
+        } else {
+            left[cursor] = static_cast<int16_t>((pending_l + int(l))/2);
+            right[cursor] = static_cast<int16_t>((pending_r + int(r))/2);
+            cursor = (cursor+1) & (N-1);
+            count=std::min(count+1,N); ++serial;
+            have_pending=false;
+        }
+    }
+}
+
+bool powercast_visualizer_read(float *values) {
+    if (!values || !enabled.load(std::memory_order_acquire)) return false;
+    std::array<int16_t,N> l{}, r{};
+    uint32_t e;
+    {
+        TryGate lock;
+        if (!lock.acquired || !enabled.load(std::memory_order_acquire)) return false;
+        e = epoch.load(std::memory_order_acquire);
+        synchronize_epoch(e);
+        if (count < N || consumed == serial) return false;
+        for (int i=0; i<N; ++i) {
+            int p=(cursor+i)&(N-1);
+            l[i]=left[p]; r[i]=right[p];
+        }
+        consumed=serial;
+    } // Release producer gate before ANY analysis.
+    std::array<float,N/2> power{};
+    fft(l,power,false); fft(r,power,true); // stereo energy, no phase cancellation.
+    constexpr float edges[PC_VIS_BANDS+1] = {
+        21,43,65,86,108,140,180,230,290,370,470,600,760,970,
+        1230,1560,1980,2510,3180,4030,5100,6460,8180,10000,11025
+    };
+    float result[PC_VIS_VALUES]{};
+    for (int i=0; i<PC_VIS_BANDS; ++i) {
+        float peak=band_power(power,edges[i],edges[i+1]);
+        float db=10.0f*std::log10(std::max(peak,1e-12f));
+        result[i]=std::clamp((db+60.0f)/60.0f, 0.0f, 1.0f);
+    }
+    float sum=0;
+    for (int i=0; i<N; ++i) {
+        float a=l[i]/32768.0f, b=r[i]/32768.0f;
+        sum+=a*a+b*b;
+    }
+    result[PC_VIS_BANDS] = std::clamp(std::sqrt(sum/(2*N)),0.0f,1.0f);
+    result[PC_VIS_BANDS+1] = std::clamp(std::sqrt(band_power(power, 35, 160)),0.0f,1.0f);
+    if (!enabled.load(std::memory_order_acquire) || epoch.load(std::memory_order_acquire)!=e)
+        return false;
+    std::memcpy(values,result,sizeof(result));
+    return true;
+}

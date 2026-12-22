@@ -3,6 +3,7 @@
 //   - Photos/Video (ct=8 AAC-ELD): decoded by Android MediaCodec, pushed to AAudio.
 
 #include "audio_renderer_aaudio.h"
+#include "visualizer.h"
 #include <ALACDecoder.h>
 #include <ALACBitUtilities.h>
 #include <aaudio/AAudio.h>
@@ -75,6 +76,7 @@ void open_alac() {
 
 void aac_drain() {
     int rendered = 0;
+    bool visualizer_format_ok = true; // The existing decoder requests PCM16 stereo / 44.1 kHz.
     while (g_aac_drain_run.load()) {
         AMediaCodecBufferInfo info;
         ssize_t idx = AMediaCodec_dequeueOutputBuffer(g_aac, &info, 10 * 1000);
@@ -83,7 +85,12 @@ void aac_drain() {
             uint8_t *out = AMediaCodec_getOutputBuffer(g_aac, idx, &cap);
             if (out && info.size > 0 && g_stream) {
                 int frames = info.size / (kChannels * sizeof(int16_t));
-                AAudioStream_write(g_stream, out + info.offset, frames, 100 * 1000 * 1000LL);
+                const auto written = AAudioStream_write(g_stream, out + info.offset, frames, 100 * 1000 * 1000LL);
+                if (visualizer_format_ok && written > 0 && info.offset >= 0 &&
+                    static_cast<size_t>(info.offset) <= cap &&
+                    static_cast<size_t>(written) <= (cap - static_cast<size_t>(info.offset)) / 4) {
+                    powercast_visualizer_push(out + info.offset, written);
+                }
                 rendered++;
                 if (rendered <= 3 || rendered % 200 == 0)
                     LOGI("aac out#%d size=%d frames=%d", rendered, info.size, frames);
@@ -92,6 +99,12 @@ void aac_drain() {
         } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
             AMediaFormat *f = AMediaCodec_getOutputFormat(g_aac);
             LOGI("aac out format: %s", AMediaFormat_toString(f));
+            int32_t rate=kSampleRate, channels=kChannels, pcm_encoding=2;
+            AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_SAMPLE_RATE, &rate);
+            AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &channels);
+            AMediaFormat_getInt32(f, "pcm-encoding", &pcm_encoding);
+            visualizer_format_ok = rate == kSampleRate && channels == kChannels && pcm_encoding == 2;
+            powercast_visualizer_reset();
             AMediaFormat_delete(f);
         }
     }
@@ -160,7 +173,11 @@ void fireplay_audio_push_alac(const uint8_t *encoded, int encoded_len) {
     BitBufferInit(&bits, const_cast<uint8_t *>(encoded), (uint32_t)encoded_len);
     uint32_t out_frames = 0;
     if (g_alac->Decode(&bits, g_pcm_buf.data(), kAlacFrameSize, kChannels, &out_frames) != 0) return;
-    if (out_frames) AAudioStream_write(g_stream, g_pcm_buf.data(), out_frames, 100 * 1000 * 1000LL);
+    if (out_frames) {
+        const auto written = AAudioStream_write(g_stream, g_pcm_buf.data(), out_frames, 100 * 1000 * 1000LL);
+        if (written > 0 && static_cast<size_t>(written) <= g_pcm_buf.size() / 4)
+            powercast_visualizer_push(g_pcm_buf.data(), written);
+    }
 }
 
 void fireplay_audio_push_aac_eld(const uint8_t *encoded, int encoded_len) {
