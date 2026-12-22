@@ -45,7 +45,7 @@ bool mirror = false; // queue lock
 Clock::time_point last_pcm{};
 ALACDecoder *alac = nullptr;
 // Retain the inherited oversized decoder scratch allowance, with fixed storage.
-std::array<uint8_t, kAlacFrameSize * kChannels * sizeof(int16_t) * 4> pcm{};
+alignas(16) std::array<uint8_t, kAlacFrameSize * kChannels * sizeof(int16_t) * 4> pcm{};
 AMediaCodec *aac = nullptr;
 bool aac_started = false;
 std::thread aac_drain;
