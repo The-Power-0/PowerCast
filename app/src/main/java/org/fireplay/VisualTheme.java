@@ -38,6 +38,14 @@ public final class VisualTheme {
 
     /** Palette grade: accessible white text on every background stop. */
     public static int grade(int color, int brightness, int saturation) {
+        int adjusted = vivid(color, 100, saturation);
+        // White contrast >= 5.8:1 also leaves headroom for secondary labels.
+        while (luminance(adjusted) > 0.13) adjusted = mix(adjusted, 0xff000000, 0.08);
+        return mix(0xff000000, adjusted, Math.max(0, Math.min(100, brightness)) / 100.0);
+    }
+
+    /** Full-color visualization only; not suitable behind unprotected text. */
+    public static int vivid(int color, int brightness, int saturation) {
         double scale = Math.max(0, Math.min(100, brightness)) / 100.0;
         double chroma = Math.max(0, Math.min(150, saturation)) / 100.0;
         int gray = (int)Math.round(0.2126 * channel(color, 16) +
@@ -46,8 +54,6 @@ public final class VisualTheme {
                 (int)Math.round(gray + (channel(color, 16) - gray) * chroma),
                 (int)Math.round(gray + (channel(color, 8) - gray) * chroma),
                 (int)Math.round(gray + (channel(color, 0) - gray) * chroma));
-        // White contrast >= 5.8:1 also leaves headroom for secondary labels.
-        while (luminance(adjusted) > 0.13) adjusted = mix(adjusted, 0xff000000, 0.08);
         return mix(0xff000000, adjusted, scale);
     }
 

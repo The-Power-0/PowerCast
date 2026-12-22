@@ -1,5 +1,13 @@
 # PowerCast changelog
 
+## [0.9.2-beta] — 2026-12-21
+
+- Add six display modes: Classic, Atmosphere, Vinyl, Spectrum, Night and Party.
+- Add nonblocking decoded PCM sampling, native stereo FFT, adaptive bass-onset detection and smooth graphics.
+- Persist per-device visualization mode, 15/24/30 FPS and reactivity controls; retain existing display settings.
+- Stop analysis in static modes, while hidden or mirroring; decay and throttle sampling on idle.
+- Add native FFT/contended-buffer and dynamics regression tests. Hardware validation remains pending.
+
 ## [0.9.1-beta] — 2026-12-21
 
 - Redesign the Now Playing layout with artwork-driven gradients, soft artwork and solid backgrounds.

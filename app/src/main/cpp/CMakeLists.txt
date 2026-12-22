@@ -82,6 +82,7 @@ target_link_libraries(airplay PUBLIC llhttp playfair plist crypto_static)
 add_library(fireplay SHARED
     fireplay_jni.cpp
     audio_renderer_aaudio.cpp
+    visualizer.cpp
     video_renderer_mediacodec.cpp
 )
 target_include_directories(fireplay PRIVATE ${ALAC}/codec)

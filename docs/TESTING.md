@@ -2,6 +2,7 @@
 
 ## Automated
 - Run `bash scripts/test-metadata.sh` (valid and malformed DMAP, Unicode, partial fields, bounds, dominant colors, graded palette contrast and RTP timeline math).
+- Run `bash scripts/test-visualizer.sh` (native stereo FFT and buffer lifecycle/contention); the metadata test script runs this and the smoothing/onset tests too.
 - Run Build and test in GitHub Actions (debug APK, application ID, API floor, ARMv7 and ARM64, signature).
 - Do not tag a release until the build and hardware smoke tests are ready.
 
@@ -24,6 +25,13 @@
 - [ ] Test mirroring and video from a supported source; verify video surface remains visible.
 - [ ] Reboot each stick; confirm receiver re-advertises and audio starts again.
 - [ ] Confirm CPU, memory and thermal behavior on the Lite after prolonged playback.
+- [ ] Try all six visualizer modes, switching from playback and waiting screens; verify the app never loses remote focus. In Party, Menu and Select/OK must reopen settings.
+- [ ] Verify Spectrum bars respond to bass, mids and treble (including stereo out-of-phase material), not a random animation.
+- [ ] Verify Atmosphere and Party respond smoothly to bass and loudness, dim when playback pauses, and never hard-flash.
+- [ ] Verify Vinyl artwork rotates and settles when received audio packets stop; check cover changes.
+- [ ] Compare Classic and Night CPU with reactive modes at 15/24/30 FPS; ensure animation and analysis stop on Home, mirroring, disconnect, or static mode.
+- [ ] Verify brightness/saturation/reactivity/frame rate persist separately on each device; test Party with the Govee HDMI Sync Box.
+- [ ] Listen for stutters or dropouts during rapid mode changes, prolonged playback and video casts. Confirm 0.9.1 can upgrade without losing receiver identity.
 
 ## Known limitations
 - Sender-provided DMAP and artwork packets do not carry a common track ID in this implementation.

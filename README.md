@@ -6,7 +6,7 @@
 
 **Music on Fire TV, cast from your iPhone — with album artwork, track information and a screen that takes on the color of your music.**
 
-[![Download](https://img.shields.io/badge/Download-0.9.1%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
+[![Download](https://img.shields.io/badge/Download-0.9.2%20Beta-E51D3D?style=for-the-badge&logo=github&logoColor=white)](#download)
 [![Now Playing](https://img.shields.io/badge/Feature-Now%20Playing-DC1734?style=for-the-badge)](#now-playing)
 [![Fire OS](https://img.shields.io/badge/Fire%20OS-7%20%2F%208-30303B?style=for-the-badge)](#compatibility)
 [![GPLv3](https://img.shields.io/badge/License-GPLv3-B81440?style=for-the-badge)](LICENSE)
@@ -35,7 +35,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 **[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Current beta:** `0.9.1-beta` (versionCode 901), featuring the redesigned Now Playing experience below. Physical validation of the new display is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current beta:** `0.9.2-beta` (versionCode 902), featuring six display modes and native audio-reactive visualizations. Physical validation of the new visualizer is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -44,7 +44,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 | Build | Purpose |
 | --- | --- |
-| **Official release** | `PowerCast-v0.9.1-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
+| **Official release** | `PowerCast-v0.9.2-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
 | **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
 
 Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
@@ -60,6 +60,7 @@ A matching package ID and signing certificate are required for an in-place updat
 | **Native AirPlay playback** | Receive compatible sender audio using FirePlay's inherited UxPlay, ALAC and AAudio pipeline; no Flutter or WebView. |
 | **Now Playing** | Display the current song title, artist, album and cover art supplied by the sender. |
 | **Adaptive artwork color** | Choose an album gradient, soft artwork or solid color background with configurable brightness and saturation (0.9.1). |
+| **Visualizer** | Six modes with live 24-band stereo FFT, album-palette glows, spinning vinyl and configurable reactivity/frame rate. |
 | **Multi-room discovery** | Independently advertised receiver names and stable per-install identities, so several PowerCast devices can coexist on the same LAN. |
 | **TV-first design** | Landscape layout, large readable track information, custom launcher tile and a branded fallback when artwork is unavailable. |
 | **Resource-conscious processing** | Bounded artwork payloads, downsampled decoding on a background worker, stale-result rejection and no continuous metadata polling. |
@@ -81,7 +82,24 @@ Start playback on your iPhone, select your PowerCast receiver in AirPlay, and ke
 
 Artwork and metadata availability depend on the sending app and the AirPlay session. PowerCast does not scrape lyrics, use your streaming account credentials or query a third-party metadata database.
 
-### Display settings (0.9.1 beta)
+### Visualizer (0.9.2 beta)
+
+Open **Display settings → Visualization** using the TV remote. Classic preserves the 0.9.1 experience and existing preferences.
+
+| Mode | Experience |
+| --- | --- |
+| Classic | Static artwork, metadata and selected background |
+| Atmosphere | Slow ambient artwork colors, gently responsive to audio |
+| Vinyl | Rotating album-art record (33⅓ RPM while packets arrive) |
+| Spectrum | 24 live audio frequency bands alongside track information |
+| Night | Compact, low-brightness artwork and metadata, no animation |
+| Party | Full-screen palette glows driven by bass transients, energy and slow motion |
+
+Use Menu or Select/OK in Party or minimal mode to reopen settings. The 15/24/30 FPS setting (24 default) and 25/50/100/150% reactivity controls persist per device. Start with 15 FPS on a Fire TV Stick Lite. The beat cue is an approximate bass-energy onset, not a tempo tracker. Audio-output buffering, display timing and HDMI lighting processing affect visual sync.
+
+The visualizer uses a nonblocking bounded native PCM tap after successful output writes, with stereo 1024-point FFT analysis on a background worker and reusable Android Canvas drawing. The spectrum is approximate and never changes the PCM delivered to the audio output. Static modes and hidden/video screens disable analysis; reactive modes settle and reduce sampling to 5 Hz when no new audio arrives.
+
+### Display settings
 
 Open **Display settings** from the idle screen or Now Playing, or use Menu on your Fire TV remote. When minimal mode is enabled, press Select/OK or Menu to access settings again.
 
@@ -189,7 +207,7 @@ gradle :app:assembleDebug --no-daemon
 
 Debug output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-The [build workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) runs JVM metadata and palette tests, compiles the APK, verifies both ABIs and validates the package, minimum Android SDK and signature. See [TESTING.md](docs/TESTING.md) for the physical-device test checklist.
+The [build workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) runs JVM metadata, palette, timeline and dynamics tests plus native FFT/concurrency tests, compiles the APK, verifies both ABIs and validates the package, minimum Android SDK and signature. See [TESTING.md](docs/TESTING.md) for the physical-device test checklist.
 
 Official release tags must match the Gradle version. Maintainers can also dispatch the release workflow from `main` with the exact versionName. Releases use the repository's persistent `PC_RELEASE_SIGNING` secret and publish SHA-256 checksums. See [release documentation](docs/releasing.md) for the maintainer procedure. Never commit a signing key or password.
 

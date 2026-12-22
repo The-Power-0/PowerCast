@@ -14,6 +14,7 @@ extern "C" {
 #include "../../../../lib-uxplay/stream.h"
 }
 #include "audio_renderer_aaudio.h"
+#include "visualizer.h"
 #include "video_renderer_mediacodec.h"
 #include <android/native_window_jni.h>
 
@@ -47,6 +48,7 @@ std::atomic<uint32_t> g_latest_rtp{0};
 std::atomic<bool> g_rtp_valid{false};
 std::atomic<uint32_t> g_rtp_epoch{0};
 void reset_audio_clock() {
+    powercast_visualizer_reset();
     g_rtp_valid.store(false, std::memory_order_release);
     g_rtp_epoch.fetch_add(1, std::memory_order_acq_rel);
 }
@@ -354,6 +356,20 @@ Java_org_fireplay_MainActivity_nativeStop(JNIEnv *, jclass) {
     if (g_dnssd) { dnssd_destroy(g_dnssd); g_dnssd = nullptr; }
     fireplay_video_shutdown();
     g_logger = nullptr;
+}
+
+JNIEXPORT void JNICALL
+Java_org_fireplay_MainActivity_nativeVisualizerEnable(JNIEnv *, jclass, jboolean enabled) {
+    powercast_visualizer_enable(enabled == JNI_TRUE);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_fireplay_MainActivity_nativeVisualizerRead(JNIEnv *env, jclass, jfloatArray values) {
+    if (!values || env->GetArrayLength(values) != PC_VIS_VALUES) return JNI_FALSE;
+    float result[PC_VIS_VALUES];
+    if (!powercast_visualizer_read(result)) return JNI_FALSE;
+    env->SetFloatArrayRegion(values, 0, PC_VIS_VALUES, result);
+    return JNI_TRUE;
 }
 
 JNIEXPORT jlong JNICALL
