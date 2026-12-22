@@ -1,0 +1,1 @@
+Native audio writer with bounded PCM buffering, short-write handling, output recovery, adaptive music buffer profiles and audio diagnostics. Optimize stereo visualization and compensate estimated output latency. Physical Fire TV validation pending.

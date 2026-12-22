@@ -1,5 +1,14 @@
 # PowerCast changelog
 
+## [0.9.4-beta] — 2026-12-22
+
+- Isolate the AAudio sink from RTP/codec callbacks with a fixed PCM FIFO and a lazy, single-owner hardware writer.
+- Handle partial writes, timeouts and disconnected output streams with capped retry backoff; release output after five seconds without PCM and flush receiver/decoder/sink state on sender seeks.
+- Add adaptive music buffer profiles (Balanced, Low latency, Resilient) and on-demand output diagnostics; keep AAC mirroring on the existing buffer target.
+- Estimate audio-output latency to align reactive graphics, with automatic/manual sync and per-device delay trim.
+- Replace two stereo FFTs with one packed complex FFT, skip frequency-band conversions outside Spectrum and disable FFT for Vinyl.
+- Add host FIFO/retry/timing regression tests and a simulated native output-device failure/reopen test; Fire TV hardware validation remains pending.
+
 ## [0.9.3-beta] — 2026-12-21
 
 - Add configurable AirPlay receiver names while preserving the per-install identity and pairing key.

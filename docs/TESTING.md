@@ -2,7 +2,7 @@
 
 ## Automated
 - Run `bash scripts/test-metadata.sh` (valid and malformed DMAP, Unicode, partial fields, bounds, dominant colors, graded palette contrast and RTP timeline math).
-- Run `bash scripts/test-visualizer.sh` (native stereo FFT and buffer lifecycle/contention); the metadata test script runs this and the smoothing/onset tests too.
+- Run `bash scripts/test-visualizer.sh` (packed stereo FFT and buffer lifecycle/contention, FIFO and retry/timing policy, real writer loop with host-only fake AAudio failure/short-write backend); the metadata test script runs these and the smoothing/onset and delayed-history tests too. Android CI compiles against the real NDK headers.
 - Run Build and test in GitHub Actions (debug APK, application ID, API floor, ARMv7 and ARM64, signature).
 - Do not tag a release until the build and hardware smoke tests are ready.
 
@@ -44,7 +44,19 @@
 
 Automated receiver tests validate default/name bounds, retry intervals, DACP token/command validation and exact-peer address checks. Native/Android compilation does not validate physical multicast behavior or sender control support.
 
+## 0.9.4 audio and performance smoke tests
+- [ ] Install over 0.9.3 on the living room 4K Plus and both Lite sticks; confirm receiver identity, names, art and settings persist.
+- [ ] Stream Apple Music for at least one hour in Classic, Party and Spectrum; inspect diagnostics for unexpected PCM drops, output errors or recoveries. XRuns can include pauses. Compare CPU/thermal load, not just synthetic FFT throughput.
+- [ ] Pause for 10+ seconds and resume; verify output releases and reopens, no prolonged silence or stale samples.
+- [ ] Seek, rapidly skip and switch sender; verify no stale post-flush audio or delayed visualization. Test interrupted and reconnected HDMI audio routes if feasible. Expected behavior: automatic local output recovery with a possible gap, not guaranteed seamless playback.
+- [ ] Try Balanced, Low latency and Resilient profiles; stop and resume/reconnect to apply, confirm actual device buffer and audio stability, and validate adaptive response under load.
+- [ ] Compare auto and manual visualizer timing against actual sound and Govee output; verify persisted trim and no delayed old visual frames after seek/disconnect.
+- [ ] Mirror and cast compatible AAC-ELD content; verify A/V sync, output format and decoder lifecycle across switches. No multichannel or A/V sync guarantee.
+- [ ] Test long playback mixed with rapid Home/Menu, visualizer switching, TV standby/wake, Wi-Fi loss and PowerBackdrop/PowerLauncher activity. Verify clean shutdown/reconnect on all devices.
+
 ## Known limitations
+- Audio recovery retries local AAudio output, not sender reconnection. Overflow/failed writes can lose audio; bounded buffering prevents unbounded stale playback. The fake backend validates software control flow, not Fire OS hardware behavior.
+- Visualizer delay is an estimate of AAudio presentation, not measured acoustic/HDMI latency; progress still derives from received RTP timestamps. AAC must decode to compatible stereo PCM16 / 44.1 kHz.
 - Network recovery restores receiver availability and discovery; AirPlay senders must decide whether to reconnect. A network switch or rename can interrupt the stream.
 - Playback controls require compatible sender-side DACP over IPv4 on the local network. Fire OS may intercept remote media buttons or restrict automatic starts; use the on-screen menu or manually open the receiver when necessary.
 
