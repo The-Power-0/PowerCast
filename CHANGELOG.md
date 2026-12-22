@@ -1,5 +1,13 @@
 # PowerCast changelog
 
+## [0.9.3-beta] — 2026-12-21
+
+- Add configurable AirPlay receiver names while preserving the per-install identity and pairing key.
+- Monitor LAN changes and recover discovery automatically with bounded retry backoff; move receiver start/stop and mDNS off the UI thread.
+- Add boot/recovery and automatic display-launch preferences, plus receiver status feedback.
+- Add optional DACP playback controls and remote media keys for compatible senders, with verified peer matching, bounded requests and no token persistence.
+- Preserve all six visualization modes; add receiver policy regression tests. Physical Fire TV validation remains pending.
+
 ## [0.9.2-beta] — 2026-12-21
 
 - Add six display modes: Classic, Atmosphere, Vinyl, Spectrum, Night and Party.

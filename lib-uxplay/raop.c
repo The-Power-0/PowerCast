@@ -337,6 +337,20 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
 	    http_response_add_header(*response, "Audio-Jack-Status", "connected; type=digital");
     }
 
+    /* Only the identified RAOP audio control connection may advertise a
+       remote-control token; attach the actual TCP peer, not a header IP. */
+    if (conn->connection_type == CONNECTION_TYPE_RAOP &&
+        (!strcmp(method, "SETUP") || !strcmp(method, "RECORD")) &&
+        raop->callbacks.remote_control_peer) {
+        const char *id = http_request_get_header(request, "DACP-ID");
+        const char *token = http_request_get_header(request, "Active-Remote");
+        if (id && token) raop->callbacks.remote_control_peer(raop->callbacks.cls,
+            id, token, conn->remote, conn->remotelen);
+    }
+    if (conn->connection_type == CONNECTION_TYPE_RAOP && !strcmp(method, "TEARDOWN") &&
+        raop->callbacks.remote_control_ended)
+        raop->callbacks.remote_control_ended(raop->callbacks.cls);
+
     if (!conn->have_active_remote) {
         const char *active_remote = http_request_get_header(request, "Active-Remote");
         if (active_remote) {
@@ -846,7 +860,7 @@ raop_start_httpd(raop_t *raop, unsigned short *port) {
 void
 raop_stop_httpd(raop_t *raop) {
     assert(raop);
-    httpd_stop(raop->httpd);
+    if (raop->httpd) httpd_stop(raop->httpd);
 }
 
 void raop_remove_known_connections(raop_t * raop) {

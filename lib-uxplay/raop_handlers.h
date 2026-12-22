@@ -608,7 +608,6 @@ raop_handler_setup(raop_conn_t *conn,
 
     if (dacp_id && active_remote_header) {
         logger_log(raop->logger, LOGGER_DEBUG, "DACP-ID: %s", dacp_id);
-        logger_log(raop->logger, LOGGER_DEBUG, "Active-Remote: %s", active_remote_header);
         if (conn->raop_rtp) {
             raop_rtp_remote_control_id(conn->raop_rtp, dacp_id, active_remote_header);
         }

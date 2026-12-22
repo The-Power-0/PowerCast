@@ -1,26 +1,18 @@
-## PowerCast 0.9.2 Beta — The Visualizer Update
-
-Six TV-first listening modes, powered by artwork palettes and actual decoded audio rather than randomized equalizer animation.
+## PowerCast 0.9.3 Beta — The Receiver Update
 
 ### What's new
-- **Classic:** the 0.9.1 Now Playing experience; existing preferences are retained.
-- **Atmosphere:** slow, flowing album-palette glows that respond gently to the audio.
-- **Vinyl:** a 33⅓ RPM record using the current album cover as its center label. Rotation follows incoming audio packets.
-- **Spectrum:** a live 24-band frequency display from decoded stereo audio, alongside track information.
-- **Night:** dim, compact artwork and metadata; no continuous animation or audio-analysis worker.
-- **Party:** full-screen album-colored, bass/beat-reactive glows tailored to HDMI ambient-light systems, without hard flashes.
-
-Open **Display settings → Visualization** (or press Menu); in Party or minimal mode, press Select/OK to return to settings. Choose 15, 24 or 30 FPS and 25/50/100/150% reactivity. Brightness, saturation and background preferences remain available. Settings are stored per Fire TV; Classic is the default and 24 FPS is the reactive-mode default. Consider 15 FPS for Fire TV Stick Lite.
+- **Room-specific receiver names:** Settings → Receiver settings → Receiver name. Choose a unique name for each TV or reset to the original PowerCast-XXXX name. The persistent receiver identity and pairing key are retained. Renaming restarts the receiver and may interrupt playback.
+- **Automatic LAN recovery:** monitors Wi-Fi and Ethernet link/address changes, waits for a usable IPv4 LAN, recreates advertisements, and retries temporary port binding or mDNS failures with a capped 2–60 second backoff. Native receiver and discovery work are serialized off the UI thread.
+- **Foreground service preferences:** start at boot/app update and periodic automatic recovery (on by default); independently choose whether a connection opens the TV display (on by default). The existing foreground service stays available when the screen is hidden; turning off automatic starts does not stop an active service.
+- **Receiver status:** waiting, starting, ready and retrying states are visible on the idle screen and ongoing notification.
+- **Sender playback controls:** Settings → Playback controls, or remote media play/pause, previous and next keys during audio playback. Compatible DACP senders only; no fake playback-state updates. Commands use the exact AirPlay peer IP, verified service advertisement, a bounded queue and short network timeouts.
 
 ### Performance and compatibility
-- A fixed rolling stereo PCM buffer receives only frames accepted by the audio output. The producer uses a nonblocking try-lock and drops visual data if busy; no locks waiting on the audio thread, no PCM modifications, no per-packet JNI, and no FFT on the audio or main threads.
-- The background worker computes 24 frequency bands and stereo RMS plus bass energy from a 1024-point FFT. Graphics use reusable native Android drawing primitives, no video or WebView.
-- Classic, Night, disconnects, video/mirroring and background activities turn off analysis. When a reactive mode is visible but no new audio arrives, the display settles and polling falls to 5 Hz.
-- Native FFT and concurrency, palette/contrast, playback clock and visualizer smoothing tests are part of CI.
+All six visualizer modes, settings and native audio playback remain intact. Healthy discovery is event-driven rather than polled. Existing 0.9.2 configurations are retained. Receiver policy tests cover naming limits, retry intervals, peer validation and command/token input validation alongside the existing metadata, progress and native visualizer tests.
 
 ### Installation and beta status
-Download `PowerCast-v0.9.2-beta.apk` and verify against `SHA256SUMS`. Install over the official 0.9.1 beta; the package ID, minimum SDK, dedicated signing certificate and ARMv7/ARM64 support are unchanged. No separate audio-capture permission or external service is needed.
+Download `PowerCast-v0.9.3-beta.apk` and verify the checksum in `SHA256SUMS`. Install over official 0.9.2 beta; package ID, minimum SDK (28), dedicated release signing identity, ARMv7 and ARM64 support are unchanged.
 
-Physical Fire TV testing of frame pacing, thermal impact, remote focus, transitions, pauses, Govee lighting and mirroring remains pending. Beat detection is an approximate bass-onset heuristic, not a BPM tracker; the visual timing follows audio submitted to the output, so buffering/display/lighting delays can affect sync. The inherited AAC path is analyzed only for compatible 44.1 kHz stereo PCM16. Sender metadata availability varies. This is a prerelease, not a stable or hardware-certified build.
+Physical Fire TV validation remains pending, including boot/startup behavior, DHCP/link loss recovery, renaming and iPhone DACP support. Recovery makes the receiver discoverable again; it cannot force the sending device to resume a disconnected stream. Some senders do not advertise a compatible IPv4 DACP service, and Fire OS can intercept media keys or prevent background starts; use the phone and manually open PowerCast if necessary. This is a prerelease, not a hardware-certified stable build.
 
 Based on [FirePlay](https://github.com/jimnoneill/FirePlay) and its upstream components; GPL-3.0.

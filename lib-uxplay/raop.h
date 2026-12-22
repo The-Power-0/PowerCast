@@ -102,6 +102,9 @@ struct raop_callbacks_s {
     bool  (*check_register) (void *cls, const char *pk_str);
     const char*  (*passwd) (void *cls, int *len);
     void  (*export_dacp) (void *cls, const char *active_remote, const char *dacp_id);
+    void  (*remote_control_peer)(void *cls, const char *dacp_id, const char *active_remote,
+                                const unsigned char *peer, int peer_len);
+    void  (*remote_control_ended)(void *cls);
     int   (*video_set_codec)(void *cls, video_codec_t codec);
     /* for HLS video player controls */
     void  (*on_video_play) (void *cls, const char *location, const float start_position);

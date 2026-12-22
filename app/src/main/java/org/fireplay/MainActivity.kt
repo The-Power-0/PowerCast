@@ -2,7 +2,6 @@ package org.fireplay
 
 import android.app.Activity
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.util.DisplayMetrics
 import android.util.Log
@@ -14,6 +13,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
 
@@ -42,7 +42,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         // receiver disconnect and must not discard the song or exit the UI.
         @JvmStatic fun onMediaIdle() { }
         @JvmStatic fun onVideoEnded() = NowPlaying.videoEnded()
-        @JvmStatic fun onReceiverDisconnected() = NowPlaying.disconnected()
+        @JvmStatic fun onReceiverDisconnected() {
+            RemotePlayback.clear()
+            NowPlaying.disconnected()
+        }
+        @JvmStatic fun onRemoteCredentials(id: String, token: String, peer: ByteArray) =
+            RemotePlayback.session(id, token, peer)
+        @JvmStatic fun onRemoteEnded() = RemotePlayback.clear()
         @JvmStatic fun onAudioMetadata(bytes: ByteArray) = NowPlaying.metadata(bytes)
         @JvmStatic fun onAudioArtwork(bytes: ByteArray) = NowPlaying.artwork(bytes)
         @JvmStatic fun onAudioProgress(start: Long, current: Long, end: Long, anchor: Long) =
@@ -53,8 +59,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
         @JvmStatic
         fun onConnectionStart() {
+            RemotePlayback.clear()
             NowPlaying.connected()
             val ctx = appContext ?: instance ?: return
+            if (!ReceiverPreferences.autoOpen(ctx)) return
             Log.i(TAG, "onConnectionStart: launching Activity from ${ctx.javaClass.simpleName}")
             val intent = Intent(ctx, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -86,11 +94,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.holder.addCallback(this)
         instance = this
         appContext = applicationContext
-        scheduleAutoStart()
-
-        val intent = Intent(this, FirePlayService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
-        else startService(intent)
+        ReceiverPreferences.schedule(this)
+        ReceiverPreferences.requestStart(this)
         Log.i(TAG, "MainActivity: FirePlayService requested")
     }
 
@@ -112,6 +117,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val command = when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "playpause"
+            KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
+            KeyEvent.KEYCODE_MEDIA_NEXT -> "nextitem"
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "previtem"
+            else -> null
+        }
+        if (command != null && nowPlaying.visibility == View.VISIBLE) {
+            if (event.repeatCount == 0) sendPlaybackCommand(command)
+            return true
+        }
         // Menu is always available from the audio or idle screens. The center
         // button is also a shortcut when the minimal interface hides controls.
         if (keyCode == KeyEvent.KEYCODE_MENU ||
@@ -128,22 +145,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun render(state: NowPlaying.State) {
         receiver.text = state.receiver
+        findViewById<TextView>(R.id.receiver_status).text = state.receiverStatus
         splash.visibility = if (!state.connected && !state.video) View.VISIBLE else View.GONE
         nowPlaying.visibility = if (state.connected && !state.video) View.VISIBLE else View.GONE
         display.update(state)
     }
 
-    private fun scheduleAutoStart() {
-        val req = androidx.work.PeriodicWorkRequestBuilder<StartWorker>(
-            15, java.util.concurrent.TimeUnit.MINUTES
-        ).build()
-        androidx.work.WorkManager.getInstance(this)
-            .enqueueUniquePeriodicWork(
-                "powercast-keepalive",
-                androidx.work.ExistingPeriodicWorkPolicy.KEEP,
-                req
-            )
-        Log.i(TAG, "WorkManager keepalive scheduled")
+    fun sendPlaybackCommand(command: String) {
+        if (nowPlaying.visibility != View.VISIBLE) return
+        RemotePlayback.send(command) { accepted ->
+            if (!accepted && !isFinishing && !isDestroyed)
+                Toast.makeText(this, "Sender remote control unavailable", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun applyAspectRatio(videoWidth: Int, videoHeight: Int) {
