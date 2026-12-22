@@ -1,5 +1,13 @@
 # PowerCast changelog
 
+## [0.9.1-beta] — 2026-12-21
+
+- Redesign the Now Playing layout with artwork-driven gradients, soft artwork and solid backgrounds.
+- Persist brightness, saturation, minimal UI and transition preferences; settings accessible from a TV remote.
+- Show valid sender progress using wrap-safe RTP clock snapshots, with reset protection and no timer while the UI is hidden.
+- Use brief artwork crossfades and metadata transitions; deduplicate identical artwork and retain matching album art.
+- Keep native audio/video decoding, package identity, signing configuration and both ARM ABIs intact.
+
 ## [0.9.0-beta] — 2026-12-21
 
 - Initial public beta: universal, persistently signed ARMv7/ARM64 APK, with SHA-256 verification and versionCode 900.

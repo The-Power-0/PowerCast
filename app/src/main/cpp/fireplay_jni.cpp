@@ -5,6 +5,7 @@
 #include <cstring>
 #include <android/log.h>
 #include <pthread.h>
+#include <atomic>
 
 extern "C" {
 #include "../../../../lib-uxplay/raop.h"
@@ -40,6 +41,22 @@ namespace {
 raop_t   *g_raop = nullptr;
 dnssd_t  *g_dnssd = nullptr;
 logger_t *g_logger = nullptr;
+// Lock-free timestamp bookkeeping on audio packet arrival;
+// no audio-thread JNI calls or new decoding work.
+std::atomic<uint32_t> g_latest_rtp{0};
+std::atomic<bool> g_rtp_valid{false};
+std::atomic<uint32_t> g_rtp_epoch{0};
+void reset_audio_clock() {
+    g_rtp_valid.store(false, std::memory_order_release);
+    g_rtp_epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+jlong latest_audio_rtp() {
+    const uint32_t epoch = g_rtp_epoch.load(std::memory_order_acquire);
+    if (!g_rtp_valid.load(std::memory_order_acquire)) return -1;
+    const uint32_t timestamp = g_latest_rtp.load(std::memory_order_relaxed);
+    if (epoch != g_rtp_epoch.load(std::memory_order_acquire)) return -1;
+    return (static_cast<jlong>(epoch & 0x7fffffffU) << 32) | timestamp;
+}
 
 void log_cb(void *, int level, const char *msg) {
     /* Map all UxPlay levels to at least INFO so logcat shows them.
@@ -51,6 +68,10 @@ void log_cb(void *, int level, const char *msg) {
 
 void cb_audio_process(void *, raop_ntp_t *, audio_decode_struct *data) {
     if (!data || data->data_len <= 0) return;
+    if (data->ct == 2 || data->ct == 8) {
+        g_latest_rtp.store(data->rtp_time, std::memory_order_relaxed);
+        g_rtp_valid.store(true, std::memory_order_release);
+    }
     static unsigned char last_ct = 0xff;
     if (data->ct != last_ct) {
         LOGI("audio ct changed: %u -> %u (len=%d)", last_ct, data->ct, data->data_len);
@@ -63,11 +84,13 @@ void cb_audio_process(void *, raop_ntp_t *, audio_decode_struct *data) {
     }
 }
 void cb_conn_init_renderer(void *) {
+    reset_audio_clock();
     fireplay_audio_init();
     notify_main("onConnectionStart");
     LOGI("conn_init: audio+video ready");
 }
 void cb_conn_destroy_renderer(void *) {
+    reset_audio_clock();
     fireplay_audio_shutdown();
     fireplay_video_shutdown();
     notify_main("onReceiverDisconnected");
@@ -83,7 +106,7 @@ void cb_conn_feedback(void *)                                                  {
 void cb_conn_reset   (void *, int reason)                                      { LOGI("conn_reset reason=%d", reason); }
 void cb_video_reset  (void *, reset_type_t)                                    {}
 void cb_conn_teardown(void *, bool *t96, bool *t110)                           { if (t96) *t96 = false; if (t110) *t110 = false; }
-void cb_audio_flush  (void *)                                                  {}
+void cb_audio_flush(void *) { reset_audio_clock(); }
 void cb_video_flush  (void *)                                                  {}
 double cb_audio_set_client_volume(void *)                                      { return -30.0; }
 void cb_audio_set_volume(void *, float)                                        {}
@@ -120,7 +143,31 @@ void cb_audio_set_coverart(void *, const void *data, int len) {
 }
 void cb_audio_stop_coverart_rendering(void *) { notify_main("onAudioArtworkCleared"); }
 void cb_audio_remote_control_id(void *, const char *, const char *)            {}
-void cb_audio_set_progress(void *, uint32_t *, uint32_t *, uint32_t *)         {}
+void cb_audio_set_progress(void *, uint32_t *start, uint32_t *current, uint32_t *end) {
+    if (!start || !current || !end || !g_jvm || !g_main_class) return;
+    JNIEnv *env = nullptr;
+    bool attached = false;
+    if (g_jvm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        attached = true;
+    }
+    jmethodID callback = env->GetStaticMethodID(g_main_class, "onAudioProgress", "(JJJJ)V");
+    if (callback && !env->ExceptionCheck()) {
+        jlong anchor = latest_audio_rtp();
+        // If progress arrives before the first packet, its current timestamp
+        // supplies an anchor in the same RTP clock for this generation.
+        if (anchor < 0) anchor =
+            (static_cast<jlong>(g_rtp_epoch.load(std::memory_order_acquire) & 0x7fffffffU) << 32)
+            | *current;
+        env->CallStaticVoidMethod(g_main_class, callback, static_cast<jlong>(*start),
+            static_cast<jlong>(*current), static_cast<jlong>(*end), anchor);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        LOGW("Unable to deliver audio progress");
+    }
+    if (attached) g_jvm->DetachCurrentThread();
+}
 void cb_audio_get_format(void *, unsigned char *ct, unsigned short *spf, bool *usingScreen, bool *isMedia, uint64_t *audioFormat) {
     /* Inputs are populated by UxPlay from iPhone's SETUP — log only, don't clobber. */
     LOGI("audio_get_format ct=%u spf=%u screen=%d media=%d fmt=0x%llx",
@@ -302,10 +349,16 @@ Java_org_fireplay_MainActivity_nativeStart(JNIEnv *env, jclass, jstring jname, j
 JNIEXPORT void JNICALL
 Java_org_fireplay_MainActivity_nativeStop(JNIEnv *, jclass) {
     LOGI("nativeStop");
+    reset_audio_clock();
     if (g_raop) { raop_stop_httpd(g_raop); raop_destroy(g_raop); g_raop = nullptr; }
     if (g_dnssd) { dnssd_destroy(g_dnssd); g_dnssd = nullptr; }
     fireplay_video_shutdown();
     g_logger = nullptr;
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_fireplay_MainActivity_nativeLatestAudioRtp(JNIEnv *, jclass) {
+    return latest_audio_rtp();
 }
 
 JNIEXPORT void JNICALL

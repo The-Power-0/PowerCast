@@ -1,0 +1,1 @@
+Artwork-driven gradient, soft artwork and solid backgrounds. Configurable brightness, saturation, minimal display and transitions. Adaptive text, playback progress when supplied by the sender, and reduced redundant artwork decoding. Physical Fire TV validation pending.
