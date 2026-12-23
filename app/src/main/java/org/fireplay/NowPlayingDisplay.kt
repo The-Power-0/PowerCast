@@ -64,7 +64,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         dynamics.update(samples, receiving, time, intensity/100f)
         when (mode) {
             Mode.ATMOSPHERE -> ambient.frame(dynamics)
-            Mode.PARTY -> partyRing.frame(dynamics)
+            Mode.PARTY -> partyRing.frame(dynamics, receiving, time, intensity/100f)
             Mode.VINYL -> vinyl.frame(dynamics)
             Mode.SPECTRUM -> spectrum.frame(dynamics)
             else -> Unit
@@ -90,7 +90,7 @@ class NowPlayingDisplay(private val activity: Activity) {
     // One tick per second only while a known timeline is visible.
     private val tick = object : Runnable {
         override fun run() {
-            if (!active || !visible || !showProgress() || state.progress == null) return
+            if (!active || !visible || (!showProgress() && mode != Mode.VINYL) || state.progress == null) return
             renderProgress()
             panel.postDelayed(this, 1000)
         }
@@ -108,8 +108,8 @@ class NowPlayingDisplay(private val activity: Activity) {
     }
 
     private fun resizeCover(w: Int = body.width, h: Int = body.height) {
-        val heightPercent = if (mode == Mode.NIGHT) 52 else 87
-        val widthPercent = if (mode == Mode.NIGHT) 23 else 37
+        val heightPercent = when (mode) { Mode.NIGHT -> 52; Mode.VINYL -> 95; else -> 87 }
+        val widthPercent = when (mode) { Mode.NIGHT -> 23; Mode.VINYL -> 45; else -> 37 }
         val size = if (partyLayout) VisualizerGeometry.partyCover(w,h)
             else minOf(h*heightPercent/100,w*widthPercent/100)
         if (size > 0 && (coverFrame.layoutParams.width != size || coverFrame.layoutParams.height != size))
@@ -151,7 +151,7 @@ class NowPlayingDisplay(private val activity: Activity) {
     private fun stopVisualizer() {
         visualizer.stop()
         dynamics.reset()
-        ambient.frame(dynamics); partyRing.frame(dynamics); spectrum.frame(dynamics); vinyl.frame(dynamics)
+        ambient.frame(dynamics); partyRing.reset(); spectrum.frame(dynamics); vinyl.frame(dynamics)
     }
 
     private fun updateMode(force: Boolean, themeChanged: Boolean, artChanged: Boolean) {
@@ -275,7 +275,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         applied = value
         panel.removeCallbacks(tick)
         renderProgress()
-        if (showProgress() && value.progress != null) panel.postDelayed(tick, 1000)
+        if ((showProgress() || mode == Mode.VINYL) && value.progress != null) panel.postDelayed(tick, 1000)
     }
 
     private fun applyBackground(value: NowPlaying.State, animate: Boolean) {
@@ -285,6 +285,9 @@ class NowPlayingDisplay(private val activity: Activity) {
         val next: Drawable = when {
             mode == Mode.NIGHT -> ColorDrawable(VisualTheme.grade(value.color,minOf(brightness,18),50))
             mode == Mode.PARTY -> ColorDrawable(Color.BLACK)
+            mode == Mode.VINYL -> GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(VisualTheme.mix(primary,Color.BLACK,.76),
+                    VisualTheme.mix(secondary,Color.BLACK,.88), 0xff090a0e.toInt()))
             style == 2 -> ColorDrawable(primary)
             style == 1 && soft != null -> {
                 val width = soft.width
@@ -304,7 +307,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         val old = background
         finishBackground?.let { container.removeCallbacks(it) }
         background = next
-        if (animate && old != null) {
+        if (animate && old != null && mode != Mode.PARTY) {
             container.background = TransitionDrawable(arrayOf(old, next)).apply {
                 // The opaque old layer stays in place; no flash to black.
                 isCrossFadeEnabled = false
@@ -342,8 +345,8 @@ class NowPlayingDisplay(private val activity: Activity) {
     private fun renderProgress() {
         val progress = state.progress
         panel.visibility = if (progress != null && showProgress()) View.VISIBLE else View.GONE
-        if (progress == null) { displayedProgress = null; displayedPosition = 0; return }
-        if (!showProgress()) return
+        if (progress == null) { displayedProgress = null; displayedPosition = 0; if (mode == Mode.VINYL) vinyl.progress(0f); return }
+        if (!showProgress() && mode != Mode.VINYL) return
         val length = progress.durationMillis()
         val position = progress.elapsedMillis(MainActivity.nativeLatestAudioRtp()).coerceIn(0, length)
         // A new sender report can legitimately move backwards (seek). Between
@@ -352,6 +355,8 @@ class NowPlayingDisplay(private val activity: Activity) {
             displayedProgress = progress
             displayedPosition = position
         } else displayedPosition = maxOf(displayedPosition, position)
+        if (mode == Mode.VINYL) vinyl.progress(displayedPosition.toFloat()/length)
+        if (!showProgress()) return
         bar.progress = (displayedPosition * 1000 / length).toInt()
         elapsed.text = time(displayedPosition)
         duration.text = time(length)

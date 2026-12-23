@@ -39,7 +39,7 @@ public final class VisualizerPacerTest {
             int band=VisualizerGeometry.partyRing(dims[0],dims[1]);
             int innerWidth=dims[0]-2*band, innerHeight=dims[1]-2*band;
             int cover=VisualizerGeometry.partyCover(innerWidth,innerHeight);
-            check(band>=dims[1]*.13 && band<=dims[1]*.15,"thick edge");
+            check(band>=dims[1]*.095 && band<=dims[1]*.105,"thick edge");
             check(cover>0 && cover<=innerHeight*.44 && cover<=innerWidth*.35,"center art fits");
         }
         System.out.println("PowerCast visualizer pacing: PASS (15/24/30/45/60, display cap, adaptive down/up, idle wake, independent sampling, party geometry)");

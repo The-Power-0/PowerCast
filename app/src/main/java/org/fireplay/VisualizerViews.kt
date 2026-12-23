@@ -65,63 +65,51 @@ class AmbientVisualizerView(context: Context, attrs: AttributeSet?) : View(conte
     }
 }
 
-/** Party: a thick rectangular perimeter at the HDMI picture edges, with
- * no animated pixels in the center. Geometry and shader are cached. */
+/** Party: an opaque black interior with four disjoint, pixel-aligned
+ * saturated bands. Change actual hue, not alpha/brightness, for HDMI LEDs. */
 class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ring = Path()
-    private val rotation = Matrix()
-    private val hsv = FloatArray(3)
-    private var sweep: SweepGradient? = null
-    private var first = 0xffe51d3d.toInt()
-    private var second = 0xff6755ef.toInt()
-    private var phase = 0f
-    private var energy = 0f
-    private var pulse = 0f
+    private val paint = Paint()
+    private val edges = IntArray(16)
+    private val hsv = floatArrayOf(347f, 1f, .85f)
+    private val artHsv = FloatArray(3)
+    private val colors = PartyColorState(347f)
+    private var seed = 347f
 
     fun theme(primary: Int, accent: Int, brightness: Int, saturation: Int) {
-        first = edgeColor(primary, 347f, brightness, saturation)
-        second = edgeColor(accent, 252f, brightness, saturation)
-        rebuild()
+        Color.colorToHSV(primary, artHsv)
+        if (artHsv[1] < .16f || artHsv[2] < .16f) Color.colorToHSV(accent, artHsv)
+        val next = if (artHsv[1] < .16f || artHsv[2] < .16f) 347f else artHsv[0]
+        if (next != seed) {
+            seed = next
+            colors.reset(seed)
+            hsv[0] = colors.hue()
+        }
+        // Party always remains chromatic, even with a monochrome album.
+        hsv[1] = (.72f + .28f*saturation/100f).coerceIn(.72f,1f)
+        hsv[2] = (brightness/100f).coerceIn(0f,1f)
+        invalidate()
     }
-    private fun edgeColor(color: Int, fallbackHue: Float, brightness: Int, saturation: Int): Int {
-        Color.colorToHSV(color, hsv)
-        // Very dark/monochrome art still gets a useful colored perimeter.
-        if (hsv[1] < .16f || hsv[2] < .16f) hsv[0] = fallbackHue
-        hsv[1] = (maxOf(hsv[1], .62f) * saturation / 100f).coerceIn(0f, 1f)
-        hsv[2] = (maxOf(hsv[2], .82f) * brightness / 100f).coerceIn(0f, 1f)
-        return Color.HSVToColor(hsv)
-    }
-    override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
-        ring.reset()
-        if (w <= 0 || h <= 0) { sweep = null; return }
-        val t = VisualizerGeometry.partyRing(w,h).toFloat()
-        ring.fillType = Path.FillType.EVEN_ODD
-        ring.addRect(0f,0f,w.toFloat(),h.toFloat(),Path.Direction.CW)
-        ring.addRect(t,t,w-t,h-t,Path.Direction.CW)
-        rebuild()
+        VisualizerGeometry.partyEdges(w,h,edges)
     }
-    private fun rebuild() {
-        if (width <= 0 || height <= 0) return
-        val bridge = VisualTheme.mix(first, second, .45)
-        sweep = SweepGradient(width/2f,height/2f,
-            intArrayOf(first,bridge,second,bridge,first),null)
+    fun reset() {
+        colors.reset(seed)
+        hsv[0] = colors.hue()
         invalidate()
     }
-    fun frame(d: VisualizerDynamics) {
-        phase = d.phase; energy = d.energy; pulse = d.pulse
-        invalidate()
+    fun frame(d: VisualizerDynamics, receiving: Boolean, time: Long, reactivity: Float) {
+        val hue = colors.update(time, receiving && d.energy > .015f, d.beatSequence, d.energy, reactivity)
+        if (hue != hsv[0]) { hsv[0] = hue; invalidate() }
     }
     override fun onDraw(c: Canvas) {
-        val shader = sweep ?: return
-        rotation.setRotate(phase*57.29578f, width/2f, height/2f)
-        shader.setLocalMatrix(rotation)
-        paint.shader = shader
-        // Strong color at every edge, no full-screen flashing.
-        paint.alpha = (117 + energy*96 + pulse*42).toInt().coerceIn(0,255)
-        c.drawPath(ring, paint)
-        paint.shader = null; paint.alpha = 255
+        // Do not rely on Path EVEN_ODD holes or a transparent view over
+        // the artwork background: the entire interior is explicitly black.
+        c.drawColor(Color.BLACK)
+        paint.color = Color.HSVToColor(hsv)
+        for (i in 0 until 16 step 4)
+            c.drawRect(edges[i].toFloat(),edges[i+1].toFloat(),
+                edges[i+2].toFloat(),edges[i+3].toFloat(),paint)
     }
 }
 
@@ -189,17 +177,36 @@ class SpectrumVisualizerView(context: Context, attrs: AttributeSet?) : View(cont
     }
 }
 
-/** Cached disc texture with fine grooves/specular light and the actual sender
- * artwork as a rotating label. Allocate only on size/artwork changes. */
+/** Record player: textured spinning LP and artwork label beneath fixed
+ * reflections and a metal tonearm. Shaders and bitmap are rebuilt only
+ * when dimensions/artwork change; every draw uses cached geometry. */
 class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val matrix = Matrix()
     private val discBounds = RectF()
+    private val deckBounds = RectF()
+    private val arm = Path()
+    private val glossRing = Path()
     private var disc: Bitmap? = null
     private var shader: BitmapShader? = null
     private var bitmap: Bitmap? = null
+    private var deckLight: LinearGradient? = null
+    private var platter: RadialGradient? = null
+    private var reflection: SweepGradient? = null
     private var rotation = 0f
     private var accent = 0xffbc2449.toInt()
+    private var cx = 0f
+    private var cy = 0f
+    private var r = 0f
+    private var scaleUnit = 0f
+    private var pivotX = 0f
+    private var pivotY = 0f
+    private var tipX = 0f
+    private var tipY = 0f
+    private var tipAngle = 0f
+    private val stylus = FloatArray(2)
+    private var progress = 0f
+
     fun artwork(value: Bitmap?, color: Int) {
         if (bitmap !== value) {
             bitmap = value
@@ -212,65 +219,146 @@ class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
         val size = minOf(w,h)
-        if (size <= 0) { disc = null; return }
-        val radius = size*.48f
-        discBounds.set(w/2f-radius,h/2f-radius,w/2f+radius,h/2f+radius)
-        val pixels = minOf(size, 640)
+        if (size <= 0) { disc = null; r = 0f; return }
+        scaleUnit = size.toFloat()
+        cx = w/2f-size*.065f
+        cy = h/2f+size*.015f
+        r = size*.39f
+        pivotX = w/2f+size*.381f
+        pivotY = h/2f-size*.358f
+        discBounds.set(cx-r,cy-r,cx+r,cy+r)
+        deckBounds.set(w/2f-size*.49f,h/2f-size*.475f,w/2f+size*.49f,h/2f+size*.475f)
+        val pixels = minOf((r*2).toInt().coerceAtLeast(1),720)
         if (disc?.width != pixels) disc = makeDisc(pixels)
+        deckLight = LinearGradient(deckBounds.left,deckBounds.top,deckBounds.right,deckBounds.bottom,
+            intArrayOf(0xff31343c.toInt(),0xff17191f.toInt(),0xff0e1015.toInt()),
+            floatArrayOf(0f,.38f,1f),Shader.TileMode.CLAMP)
+        platter = RadialGradient(cx,cy,r*1.075f,
+            intArrayOf(0xff0d0e12.toInt(),0xff20232a.toInt(),0xff989ba2.toInt(),
+                0xff35383e.toInt(),0xff08090b.toInt()),floatArrayOf(0f,.90f,.945f,.975f,1f),Shader.TileMode.CLAMP)
+        reflection = SweepGradient(cx,cy,intArrayOf(0x00ffffff,0x36ffffff,0x08ffffff,
+            0x00ffffff,0x2effffff,0x03ffffff,0x00ffffff),
+            floatArrayOf(0f,.09f,.17f,.49f,.59f,.70f,1f))
+        glossRing.reset()
+        glossRing.fillType = Path.FillType.EVEN_ODD
+        glossRing.addCircle(cx,cy,r*.98f,Path.Direction.CW)
+        glossRing.addCircle(cx,cy,r*.445f,Path.Direction.CW)
         updateLabelMatrix()
+        updateArm()
     }
     private fun makeDisc(size: Int): Bitmap {
         val texture = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
         val c = Canvas(texture)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        val cx = size/2f; val r = cx*.994f
-        p.shader = RadialGradient(cx,cx,r,intArrayOf(0xff202129.toInt(),0xff0c0d12.toInt(),
-            0xff24252c.toInt(),0xff101116.toInt()),floatArrayOf(0f,.43f,.79f,1f),Shader.TileMode.CLAMP)
-        c.drawCircle(cx,cx,r,p)
-        p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = maxOf(.65f,size*.0012f)
-        for (i in 0..54) {
-            p.color = if (i%5 == 0) 0xff44454c.toInt() else 0xff282930.toInt()
-            c.drawCircle(cx,cx,r*(.425f+i*.0102f),p)
+        val center = size/2f; val radius = center*.994f
+        p.shader = RadialGradient(center,center,radius,
+            intArrayOf(0xff1c1d22.toInt(),0xff101116.toInt(),0xff202126.toInt(),
+                0xff111216.toInt(),0xff090a0c.toInt()),
+            floatArrayOf(0f,.43f,.77f,.96f,1f),Shader.TileMode.CLAMP)
+        c.drawCircle(center,center,radius,p)
+        p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = maxOf(.60f,size*.00095f)
+        // Closely spaced grooves plus slightly wider track separators.
+        for (i in 0..78) {
+            val groove = .45f+i*.00675f
+            val level = if (i%13 == 0) 61 else 24+(i*17%20)
+            p.color = Color.rgb(level,level+1,level+4)
+            c.drawCircle(center,center,radius*groove,p)
         }
-        p.style = Paint.Style.FILL
-        val annulus = Path().apply {
-            fillType = Path.FillType.EVEN_ODD
-            addCircle(cx,cx,r*.985f,Path.Direction.CW)
-            addCircle(cx,cx,r*.405f,Path.Direction.CW)
+        p.color = 0xff55565b.toInt()
+        c.drawCircle(center,center,radius*.982f,p)
+        p.color = 0xff313239.toInt()
+        c.drawCircle(center,center,radius*.438f,p)
+        // Rotating, subtle broken groove details make the disc itself move;
+        // the room-light reflections remain stationary above it.
+        p.color = 0x164d515e
+        for (i in 0..23) {
+            val g = radius*(.48f+i*.019f)
+            c.drawArc(center-g,center-g,center+g,center+g,i*47f,72f,false,p)
         }
-        p.shader = SweepGradient(cx,cx,intArrayOf(0x00ffffff,0x36ffffff,0x00ffffff,
-            0x00ffffff,0x29ffffff,0x00ffffff,0x00ffffff),
-            floatArrayOf(0f,.09f,.22f,.49f,.59f,.74f,1f))
-        c.drawPath(annulus,p)
         return texture
     }
     private fun updateLabelMatrix() {
         val art = bitmap ?: return
         val artShader = shader ?: return
-        val label = minOf(width,height)*.48f*.39f
+        val label = r*.432f
         if (label <= 0) return
         val scale = maxOf(label*2/art.width,label*2/art.height)
         matrix.setScale(scale,scale)
-        matrix.postTranslate(width/2f-art.width*scale*.5f,height/2f-art.height*scale*.5f)
+        matrix.postTranslate(cx-art.width*scale*.5f,cy-art.height*scale*.5f)
         artShader.setLocalMatrix(matrix)
     }
+    fun progress(value: Float) {
+        val next = value.coerceIn(0f,1f)
+        if (next != progress) { progress = next; updateArm(); invalidate() }
+    }
+    private fun updateArm() {
+        if (r <= 0) return
+        // Intersection of the stylus groove radius and constant arm length.
+        val length = scaleUnit*.66f
+        VisualizerGeometry.vinylStylus(cx,cy,pivotX,pivotY,r,length,progress,stylus)
+        tipX = stylus[0]; tipY = stylus[1]
+        val ux = (tipX-pivotX)/length
+        val uy = (tipY-pivotY)/length
+        val bendX = pivotX+ux*length*.66f-uy*scaleUnit*.045f
+        val bendY = pivotY+uy*length*.66f+ux*scaleUnit*.045f
+        arm.reset()
+        arm.moveTo(pivotX,pivotY)
+        arm.quadTo(bendX,bendY,tipX,tipY)
+        tipAngle = (kotlin.math.atan2(tipY-bendY,tipX-bendX)*57.29578f)
+    }
     fun frame(d: VisualizerDynamics) { rotation = d.rotation; invalidate() }
+    private fun solid(color: Int) {
+        paint.shader=null; paint.style=Paint.Style.FILL; paint.color=color
+    }
     override fun onDraw(c: Canvas) {
         super.onDraw(c)
-        val cx=width/2f; val cy=height/2f
-        val r=minOf(cx,cy)*.96f
         if (r<=0) return
-        paint.style=Paint.Style.FILL; paint.shader=null; paint.color=Color.WHITE
-        val texture=disc
-        if (texture != null) c.drawBitmap(texture,null,discBounds,paint)
-        else { paint.color=0xff111217.toInt(); c.drawCircle(cx,cy,r,paint) }
+        val u = scaleUnit
+        val corner = u*.045f
+        solid(0xff08090c.toInt())
+        c.drawRoundRect(deckBounds.left,deckBounds.top+u*.012f,deckBounds.right,
+            deckBounds.bottom+u*.012f,corner,corner,paint)
+        solid(Color.WHITE); paint.shader=deckLight
+        c.drawRoundRect(deckBounds,corner,corner,paint)
+        solid(0xff454951.toInt()); paint.style=Paint.Style.STROKE; paint.strokeWidth=u*.002f
+        c.drawRoundRect(deckBounds,corner,corner,paint)
+        solid(Color.WHITE); paint.shader=platter
+        c.drawCircle(cx,cy,r*1.075f,paint)
         val save=c.save()
         c.rotate(rotation,cx,cy)
-        paint.shader=shader
-        paint.color=if (shader != null) Color.WHITE else accent
-        c.drawCircle(cx,cy,r*.39f,paint)
-        paint.shader=null
-        paint.color=0xff0a0b0e.toInt(); c.drawCircle(cx,cy,r*.026f,paint)
+        solid(Color.WHITE)
+        val texture=disc
+        if (texture != null) c.drawBitmap(texture,null,discBounds,paint)
+        else { solid(0xff111217.toInt()); c.drawCircle(cx,cy,r,paint) }
+        solid(0xff0c0d10.toInt()); c.drawCircle(cx,cy,r*.446f,paint)
+        solid(if (shader != null) Color.WHITE else accent); paint.shader=shader
+        c.drawCircle(cx,cy,r*.432f,paint)
+        solid(0xff202229.toInt()); c.drawCircle(cx,cy,r*.033f,paint)
+        solid(0xffc0c3ca.toInt()); c.drawCircle(cx,cy,r*.019f,paint)
         c.restoreToCount(save)
+        solid(Color.WHITE); paint.shader=reflection
+        c.drawPath(glossRing,paint)
+
+        // Tonearm and pivot are drawn after the spinning record and reflections.
+        solid(0xff101116.toInt()); c.drawCircle(pivotX,pivotY,u*.054f,paint)
+        solid(0xff777d86.toInt()); c.drawCircle(pivotX,pivotY,u*.044f,paint)
+        solid(0xff2d3037.toInt()); c.drawCircle(pivotX,pivotY,u*.033f,paint)
+        paint.style=Paint.Style.STROKE; paint.strokeCap=Paint.Cap.ROUND
+        paint.strokeWidth=u*.026f; paint.color=0xff0b0c10.toInt()
+        c.drawPath(arm,paint)
+        paint.strokeWidth=u*.016f; paint.color=0xffa3a8af.toInt()
+        c.drawPath(arm,paint)
+        paint.strokeWidth=u*.006f; paint.color=0xffe2e4e7.toInt()
+        c.drawPath(arm,paint)
+        paint.strokeCap=Paint.Cap.BUTT
+        val head=c.save()
+        c.rotate(tipAngle,tipX,tipY)
+        solid(0xff20232a.toInt())
+        c.drawRoundRect(tipX-u*.042f,tipY-u*.014f,tipX+u*.006f,tipY+u*.014f,u*.004f,u*.004f,paint)
+        solid(0xffc6c8ce.toInt())
+        c.drawRect(tipX-u*.009f,tipY-u*.009f,tipX+u*.005f,tipY+u*.009f,paint)
+        c.restoreToCount(head)
+        // Small power indicator, not a second visualizer.
+        solid(accent); c.drawCircle(deckBounds.right-u*.046f,deckBounds.bottom-u*.046f,u*.009f,paint)
     }
 }

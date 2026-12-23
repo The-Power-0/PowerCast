@@ -12,7 +12,9 @@ public final class VisualizerDynamicsTest {
         d.update(values,true,time+=42,1);
         require(d.bands[2]>.2f && d.pulse>.2f && d.rotation>0, "bass onset");
         float burst=d.pulse;
+        require(d.beatSequence==1,"one event per onset");
         for(int i=0;i<25;i++) d.update(values,true,time+=42,1);
+        require(d.beatSequence==1,"steady tone no additional beat event");
         require(d.pulse<burst*.15f, "steady bass not repeated beat");
         float ro=d.rotation, en=d.energy;
         for(int i=0;i<25;i++) d.update(values,false,time+=42,1);

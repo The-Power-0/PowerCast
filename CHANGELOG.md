@@ -1,5 +1,12 @@
 # PowerCast changelog
 
+## [0.9.7-beta] — 2026-12-22
+
+- Rebuild Party for HDMI ambient lighting: large saturated hue changes on detected bass onsets, energy-paced color progression between beats, short smooth transitions and a minimum dwell at stable brightness.
+- Draw four opaque edge bands (10% of the shorter dimension) over an explicitly black center, eliminating full-screen color fills or gradient bleed. Keep centered artwork and metadata.
+- Redesign Vinyl as a dark turntable with a larger record, textured rotating grooves and album label, stationary reflections, metal platter and a playback-progress-driven tonearm. Retain native vsync pacing and idle behavior.
+- Add hue timing, edge pixel coverage and tonearm geometry regression tests; physical Govee and Fire TV verification remains pending.
+
 ## [0.9.6-beta] — 2026-12-22
 
 - Visualizer 2.0: display-synchronized frame scheduling up to 60 FPS; separate bounded audio analysis from smooth UI animation. Manual 15/24/30/45/60 FPS and adaptive Auto with conservative rate fallback/recovery.

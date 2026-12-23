@@ -10,6 +10,7 @@ public final class VisualizerDynamics {
     public final float[] peaks = new float[BANDS];
     private final long[] peakUntil = new long[BANDS];
     public float energy, pulse, rotation, phase;
+    public long beatSequence;
     private float baseline, previousBass, spinSpeed;
     private long lastTime = -1, lastBeat = -1000, beatUntil = -1;
 
@@ -18,7 +19,7 @@ public final class VisualizerDynamics {
         Arrays.fill(peaks, 0f);
         Arrays.fill(peakUntil, 0L);
         energy = pulse = rotation = phase = baseline = previousBass = spinSpeed = 0;
-        lastTime = -1; lastBeat = -1000; beatUntil = -1;
+        lastTime = -1; lastBeat = -1000; beatUntil = -1; beatSequence = 0;
     }
     public void update(float[] sample, boolean receiving, long now, float intensity) {
         float dt = lastTime < 0 ? 1f/30 : Math.max(0.001f, Math.min(.15f, (now-lastTime)/1000f));
@@ -40,7 +41,7 @@ public final class VisualizerDynamics {
         baseline = smooth(baseline, bass, dt, .70f);
         boolean onset = receiving && volume > .006f && bass > Math.max(.016f, baseline*1.55f+.004f)
             && bass > previousBass*1.12f+.002f && now-lastBeat >= 180;
-        if (onset) { lastBeat=now; beatUntil=now+75; }
+        if (onset) { lastBeat=now; beatUntil=now+75; beatSequence++; }
         float beatTarget = receiving && now < beatUntil ? unit(gain*.95f) : 0f;
         pulse = smooth(pulse, beatTarget, dt, beatTarget > pulse ? .04f : .24f);
         previousBass=bass;
