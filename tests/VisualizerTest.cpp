@@ -1,4 +1,5 @@
 #include "visualizer.h"
+#include "party_beat.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -62,6 +63,70 @@ int main() {
     push(bass); assert(powercast_visualizer_read(v)); check_bounds(v);
     powercast_visualizer_enable(false); assert(!powercast_visualizer_read(v));
     powercast_visualizer_enable(true); assert(!powercast_visualizer_read(v));
+    // Party continuously analyzes real accepted samples even if no FFT/UI
+    // reads occur. Transient timestamps survive bursty writes/slow UI.
+    powercast_visualizer_enable(true,true);
+    powercast_visualizer_reset();
+    constexpr int test_rate=44100, duration=4*test_rate;
+    const int hits[]={550,1050,1450,1900,2400};
+    std::array<int16_t,512*2> packet{};
+    for(int base=0;base<duration;){
+        int length=std::min(512,duration-base);
+        for(int i=0;i<length;i++){
+            int n=base+i;
+            float ms=n*1000.0f/test_rate;
+            float val=ms>=100 && ms<3100 ? .025f*std::sin(2*PI*95*n/test_rate):0;
+            for(int t:hits){
+                float age=(ms-t)/1000.f;
+                if(age>=0 && age<.11f)
+                    val+=.28f*std::exp(-age*30)*std::sin(2*PI*75*age);
+            }
+            packet[2*i]=int16_t(val*32767); packet[2*i+1]=-packet[2*i];
+        }
+        base+=length;
+        int64_t accepted=10000+base*1000LL/test_rate;
+        powercast_visualizer_push(packet.data(),length,accepted,accepted+250);
+    }
+    int64_t event[2]{};
+    int found=0, unexpected=0;
+    while(powercast_visualizer_read_beat(event)){
+        assert(event[1]-event[0]==250);
+        int time=int(event[0]-10000);
+        if(time>=90 && time<=150)continue; // actual initial tone onset
+        bool match=false;
+        for(int t:hits) if(time>=t-12 && time<=t+35){match=true;break;}
+        if(match) found++; else { ++unexpected; std::cerr<<"Unexpected onset "<<time<<" ms\n"; }
+    }
+    std::cerr<<"Detected "<<found<<" of 5 test transients, extras "<<unexpected<<"\n";
+    assert(found==5 && unexpected==0);
+    // A constant tone is not a stream of beats, including sub-bass
+    // whose RMS changes slightly depending on the alignment of 10ms bins.
+    for(float frequency:{30.f,40.f,60.f,100.f,250.f,1000.f}) {
+        PartyBeat detector;
+        for(int i=0;i<22050*2;i++){
+            float val=.02f*std::sin(2*PI*frequency*i/22050);
+            bool hit=detector.sample(val,-val);
+            if(i>22050/3) assert(!hit);
+        }
+    }
+    // Very quiet isolated attacks must still trigger reliably, and silence
+    // must not fabricate events. Test both low and high frequency bursts.
+    for(float frequency:{85.f,2100.f}){
+        PartyBeat detector;
+        int quiet_hits=0;
+        for(int i=0;i<22050*2;i++){
+            int phase=i%5512; // separate isolated test bursts ~250ms apart
+            float val=phase<500?.004f*std::sin(2*PI*frequency*phase/22050):0;
+            if(detector.sample(val,val))quiet_hits++;
+        }
+        assert(quiet_hits==8);
+    }
+    // Party still computes a full spectrum, with timestamp of window center.
+    push(bass); assert(powercast_visualizer_read(v,PC_VIS_PARTY,event)); assert(peak(v)<6);
+    powercast_visualizer_reset();
+    assert(!powercast_visualizer_read_beat(event));
+    powercast_visualizer_enable(true,false);
+    assert(!powercast_visualizer_read_beat(event));
     // Producer and consumer may contend; reads can be dropped, never corrupt.
     std::atomic<bool> finished{false};
     std::thread producer([&]{

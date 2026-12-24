@@ -27,7 +27,7 @@
 - [ ] Confirm CPU, memory and thermal behavior on the Lite after prolonged playback.
 - [ ] Try all six visualizer modes, switching from playback and waiting screens; verify the app never loses remote focus. In Party, Menu and Select/OK must reopen settings.
 - [ ] Verify Spectrum bars respond to bass, mids and treble (including stereo out-of-phase material), not a random animation.
-- [ ] Verify Atmosphere and Party respond smoothly to bass and loudness, dim when playback pauses, and never hard-flash.
+- [ ] Verify Atmosphere responds smoothly to bass/loudness; Party changes top and bottom hue simultaneously on detected attacks without timer-triggered changes or white flashes. Verify idle behavior.
 - [ ] Verify Vinyl artwork rotates and settles when received audio packets stop; check cover changes.
 - [ ] Compare Classic and Night CPU with reactive modes at 15/24/30 FPS; ensure animation and analysis stop on Home, mirroring, disconnect, or static mode.
 - [ ] Verify brightness/saturation/reactivity/frame rate persist separately on each device; test Party with the Govee HDMI Sync Box.
@@ -88,3 +88,10 @@ The host passive sum/difference projection measures encoded cues; it is not a mo
 - Progress is read-only, derived from sender data and receiver RTP packet timestamps; buffering and sender pause/seek behavior can affect estimates.
 - Fire OS may restrict automatic background activity launches. Manually open PowerCast if needed.
 - Artwork is local and in-memory only; missing metadata is not fetched from the internet.
+
+
+### Party 0.9.9 hardware sync
+
+- [ ] On the Govee setup, play familiar tracks with clear attacks and sustained sections. Confirm both horizontal edges change together only on attacks; side rails stay contiguous, with distinct bass-to-treble meter movement and no center bleed.
+- [ ] Start Auto sync, 0 ms adjustment and Auto/60 FPS. Record TV, ambient lights and receiver audio together. If hue changes lag the audible kick, reduce the adjustment in 25 ms steps; if they lead, increase it. Compare multiple tracks and report residual offset and Govee-only lag separately.
+- [ ] Seek, pause/resume and switch modes during playback; old queued beat events must not replay. Check PCM beat counts and audio XRuns/drops in diagnostics.

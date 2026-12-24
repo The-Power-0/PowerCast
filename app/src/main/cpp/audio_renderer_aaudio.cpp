@@ -71,6 +71,7 @@ struct Sink {
     AAudioStream *stream = nullptr;
     int burst = 0, capacity = 0, base = 0, buffer = 0, last_xruns = 0;
     bool is_mirror = false;
+    int64_t position_anchor=-1, time_anchor_ns=0;
     Clock::time_point last_check{}, last_growth{}, last_write{}, last_delay{};
 
     void close() {
@@ -81,6 +82,7 @@ struct Sink {
         }
         sink_buffer.store(0);
         delay.store(-1);
+        position_anchor=-1; time_anchor_ns=0;
     }
     bool open(bool for_mirror) {
         is_mirror = for_mirror;
@@ -118,6 +120,20 @@ struct Sink {
         return true;
     }
 
+    // Map the newest accepted sample to the AAudio playout clock, rather
+    // than adding a stale queue delay to when Java happens to poll.
+    void visualizer_timing(int64_t &accepted_ms, int64_t &presentation_ms) {
+        struct timespec ts{};
+        if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return;
+        const int64_t now_ns=static_cast<int64_t>(ts.tv_sec)*1000000000LL+ts.tv_nsec;
+        accepted_ms=now_ns/1000000;
+        presentation_ms=accepted_ms+std::max(0,delay.load());
+        if (position_anchor<0 || time_anchor_ns<=0) return;
+        const int64_t written=AAudioStream_getFramesWritten(stream);
+        if (written<position_anchor || written-position_anchor>3LL*RATE) return;
+        const int64_t tail_ns=time_anchor_ns+(written-position_anchor)*1000000000LL/RATE;
+        presentation_ms=std::clamp(tail_ns/1000000,accepted_ms,accepted_ms+1000);
+    }
     void after_write() {
         const auto now = Clock::now();
         // Timing only while audio flows: 10Hz for a visible reactive mode,
@@ -134,7 +150,11 @@ struct Sink {
                 ms = timestamp_delay_ms(written, position, time_ns,
                     static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec);
             }
-            if (ms < 0) ms = delay_ms(written, AAudioStream_getFramesRead(stream));
+            if (ms >= 0) { position_anchor=position; time_anchor_ns=time_ns; }
+            else {
+                position_anchor=-1; time_anchor_ns=0;
+                ms = delay_ms(written, AAudioStream_getFramesRead(stream));
+            }
             delay.store(ms);
         }
         // Ignore XRuns during intentional idle gaps / initial restart when
@@ -263,8 +283,10 @@ void output_loop() {
                 }
                 if (result < remaining) short_writes.fetch_add(1);
                 // Only accepted samples feed the effect; no producer-side wait.
-                powercast_visualizer_push(block.data() + progress.offset * kChannels, result);
                 sink.after_write();
+                int64_t accepted=0,presentation=0;
+                if (powercast_visualizer_beats_enabled()) sink.visualizer_timing(accepted,presentation);
+                powercast_visualizer_push(block.data() + progress.offset * kChannels, result, accepted, presentation);
             }
             const auto action = progress.accept(result);
             if (action == WriteProgress::COMPLETE) break;

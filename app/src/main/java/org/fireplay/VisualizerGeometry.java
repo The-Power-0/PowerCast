@@ -17,7 +17,7 @@ public final class VisualizerGeometry {
         return thickness*(.60f+.40f*Math.max(0f,Math.min(1f,pulse)));
     }
     public static float partySideWidth(float thickness,float level) {
-        return thickness*(.18f+.82f*Math.max(0f,Math.min(1f,level)));
+        return thickness*(.32f+.68f*Math.max(0f,Math.min(1f,level)));
     }
     /** Stylus follows the actual groove while preserving fixed arm length. */
     public static void vinylStylus(float cx, float cy, float pivotX, float pivotY,

@@ -11,25 +11,15 @@ public final class PartyVinylTest {
     }
     public static void main(String[] args) {
         PartyColorState color = new PartyColorState(347);
-        color.update(0,true,0,.5f,1f);
-        color.update(100,true,1,.5f,1f);
-        check(color.hue()==347,"too-early beat ignored");
-        color.update(400,true,2,.5f,1f);
-        color.update(475,true,2,.5f,1f);
-        check(hueDistance(color.hue(),347)>45 && hueDistance(color.hue(),347)<55,"smooth hue interpolation");
-        color.update(550,true,2,.5f,1f);
-        float first = color.hue();
-        check(hueDistance(first,347)>95,"distinct full-chroma hue shift, including wrap");
-        color.update(600,true,3,.5f,1f);
-        color.update(750,true,3,.5f,1f);
-        check(color.hue()==first,"minimum dwell despite extra beat");
-        color.update(1800,true,3,.5f,1f);
-        color.update(1950,true,3,.5f,1f);
-        check(hueDistance(color.hue(),first)>95,"steady music still changes color");
-        float last=color.update(2000,false,3,0f,1f);
-        for(int i=0;i<20;i++) check(color.update(2100+i*150,false,3,0f,1f)==last,"idle holds color");
+        float initial=color.hue();
+        color.beat();
+        float first=color.hue();
+        check(hueDistance(first,initial)>60,"large immediate hue change");
+        for(int i=0;i<20;i++) check(color.hue()==first,"no timer hue changes");
+        color.beat();
+        check(hueDistance(first,color.hue())>60,"second onset changes hue");
         color.reset(25);
-        check(color.hue()==25,"track theme reset");
+        check(color.hue()==42,"curated artwork-adjacent palette");
 
         for (int[] dim : new int[][]{{1280,720},{1920,1080},{3840,2160},{720,1280},{4,4}}) {
             int w=dim[0], h=dim[1], t=VisualizerGeometry.partyRing(w,h);
@@ -58,6 +48,6 @@ public final class PartyVinylTest {
                 previous=(float)groove;
             }
         }
-        System.out.println("Party + Vinyl: PASS (hue steps, interpolation, hold, idle, center pixel mask, tonearm geometry)");
+        System.out.println("Party + Vinyl: PASS (immediate coherent hue steps, hold, center pixel mask, tonearm geometry)");
     }
 }

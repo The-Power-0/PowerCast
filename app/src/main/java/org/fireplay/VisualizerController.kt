@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Audio analysis on a bounded worker; main-thread drawing is paced by display
  * vsync, not FFT completion. No queued frame backlog or idle render loop.
  */
-class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long) -> Unit) {
+class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long, Long) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
 
@@ -24,7 +24,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         if (existing != null && existing.rate == rate && existing.analysis == analysis &&
             existing.autoSync == autoSync && existing.offsetMs == offsetMs && existing.displayHz == displayHz) return
         stop()
-        MainActivity.nativeVisualizerEnable(true)
+        MainActivity.nativeVisualizerEnable(true, analysis)
         Session(rate, analysis, autoSync, offsetMs, displayHz).also { session = it; it.start() }
     }
 
@@ -35,13 +35,13 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
     fun stop() {
         val old = session ?: return
         session = null
-        MainActivity.nativeVisualizerEnable(false)
+        MainActivity.nativeVisualizerEnable(false, 0)
         old.stop()
     }
 
     private inner class Session(val rate: Int, val analysis: Int, val autoSync: Boolean,
                                 val offsetMs: Int, val displayHz: Float) {
-        private val thread = HandlerThread("PowerCast-visualizer", Process.THREAD_PRIORITY_BACKGROUND)
+        private val thread = HandlerThread("PowerCast-visualizer", if (analysis == 3) Process.THREAD_PRIORITY_DEFAULT else Process.THREAD_PRIORITY_BACKGROUND)
         private lateinit var worker: Handler
         private val alive = AtomicBoolean(true)
         private val choreographer = Choreographer.getInstance()
@@ -51,6 +51,14 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private val work = FloatArray(VisualizerDynamics.VALUES)
         private val captured = FloatArray(VisualizerDynamics.VALUES)
         private val history = VisualizerDelay()
+        private val beatHistory = PartyBeatTimeline()
+        private val timingPair = LongArray(2)
+        private val beatPair = LongArray(2)
+        private var nextAnalysis = 0L
+        private var beatAt = -1L
+        private var sharedBeat = -1L
+        private var sharedNextBeat = -1L
+        @Volatile private var beatCount = 0L
         private var epoch = -1L
         private val latest = FloatArray(VisualizerDynamics.VALUES)
         private val display = FloatArray(VisualizerDynamics.VALUES)
@@ -67,26 +75,28 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         @Volatile private var deliveredCount = 0L
         @Volatile private var latestRms = 0f
         @Volatile private var recent = false
-        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis"
+        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis · PCM beats: $beatCount"
         private val frame = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!alive.get() || session !== this@Session) return
                 var fresh: Boolean
                 var keep: Boolean
+                var onset: Long
+                val now = SystemClock.uptimeMillis()
                 synchronized(latest) {
                     if (renderedSequence != sequence) {
                         latest.copyInto(display)
                         renderedSequence = sequence
                     }
                     fresh = playing
+                    onset = if (sharedNextBeat > 0 && sharedNextBeat <= now) sharedNextBeat else sharedBeat
                     keep = renderNeeded
                     if (!keep) rendering = false
                 }
-                // Use elapsedRealtime for the same monotonic time base as the
-                // worker's output-delay history. Vsync controls cadence only.
+                // uptimeMillis shares native CLOCK_MONOTONIC. Vsync controls cadence only.
                 val due = pacer.frame(frameTimeNanos)
                 effectiveRate = pacer.rate()
-                if (due || !keep) onFrame(display, fresh, SystemClock.elapsedRealtime(), frameTimeNanos)
+                if (due || !keep) onFrame(display, fresh, now, frameTimeNanos, onset)
                 if (keep) choreographer.postFrameCallback(this)
                 else pacer.sleep()
             }
@@ -99,6 +109,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
             synchronized(latest) {
                 work.copyInto(latest)
                 playing = fresh
+                sharedBeat = beatAt
+                sharedNextBeat = beatHistory.next()
                 renderNeeded = keep
                 sequence++
                 if (!rendering && keep) { rendering = true; wake = true }
@@ -108,33 +120,54 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private val pump = object : Runnable {
             override fun run() {
                 if (!alive.get()) return
-                val start = SystemClock.elapsedRealtime()
+                val start = SystemClock.uptimeMillis()
                 val timing = MainActivity.nativeVisualizerTiming()
                 val generation = timing ushr 32
                 if (generation != epoch) {
                     epoch = generation
-                    history.clear()
+                    history.clear(); beatHistory.clear(); beatAt = -1L; nextAnalysis = 0L
                     work.fill(0f)
                     lastData = -1000L
                     quietSince = -1L
                     settled = false
                 }
-                if (MainActivity.nativeVisualizerRead(captured, analysis)) {
-                    val after = MainActivity.nativeVisualizerTiming()
-                    if ((after ushr 32) == epoch) {
-                        val estimate = ((after and 0xffffffffL).toInt() - 1).coerceIn(0, 1000)
-                        val delay = ((if (autoSync) estimate else 0) + offsetMs).coerceIn(0, 1000)
-                        history.push(captured, start, delay)
-                        capturedCount++
-                        settled = false
-                        quietSince = -1L
-                    } else {
-                        epoch = after ushr 32
-                        history.clear()
-                        work.fill(0f)
-                        lastData = -1000L
-                        quietSince = -1L
-                        settled = false
+                // Party drains PCM beat events at 60Hz independently of its
+                // bounded FFT cadence. Upcoming deadlines are visible to vsync.
+                if (analysis == 3) {
+                    for (i in 0 until 32) {
+                        if (!MainActivity.nativeVisualizerReadBeat(beatPair)) break
+                        if ((MainActivity.nativeVisualizerTiming() ushr 32) == epoch) {
+                            beatHistory.push(beatPair[0],beatPair[1],autoSync,offsetMs)
+                            beatCount++
+                            settled = false
+                            quietSince = -1L
+                        }
+                    }
+                    beatAt = beatHistory.poll(start)
+                }
+                val analysisPeriod = 1000L / VisualizerPacer.analysisRate(effectiveRate, analysis)
+                if (start >= nextAnalysis) {
+                    nextAnalysis = if (nextAnalysis == 0L || start-nextAnalysis > 2*analysisPeriod) start+analysisPeriod else nextAnalysis+analysisPeriod
+                    if (MainActivity.nativeVisualizerRead(captured, analysis, timingPair)) {
+                        val after = MainActivity.nativeVisualizerTiming()
+                        if ((after ushr 32) == epoch) {
+                            val estimate = ((after and 0xffffffffL).toInt() - 1).coerceIn(0, 1000)
+                            val delay = ((if (autoSync) estimate else 0) + offsetMs).coerceIn(0, 1000)
+                            if (analysis == 3 && timingPair[0] > 0) {
+                                val base = if (autoSync && timingPair[1] > 0) timingPair[1] else timingPair[0]
+                                history.pushAt(captured, base + offsetMs)
+                            } else history.push(captured, start, delay)
+                            capturedCount++
+                            settled = false
+                            quietSince = -1L
+                        } else {
+                            epoch = after ushr 32
+                            history.clear(); beatHistory.clear(); beatAt = -1L; nextAnalysis = 0L
+                            work.fill(0f)
+                            lastData = -1000L
+                            quietSince = -1L
+                            settled = false
+                        }
                     }
                 }
                 if (history.poll(start, work)) {
@@ -142,7 +175,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 }
                 // Bursty AAudio writes and delay-history jitter previously made
                 // activity flicker off between samples while music was playing.
-                val fresh = start - lastData <= VisualizerPacer.activityHoldMs(analysis)
+                val fresh = start - lastData <= VisualizerPacer.activityHoldMs(analysis) ||
+                    (analysis == 3 && beatAt > 0 && start-beatAt < 220)
                 recent = fresh
                 if (fresh) {
                     quietSince = -1L
@@ -157,9 +191,9 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                     publish(fresh, keep)
                     settled = !keep
                 }
-                val period = if (settled) 200L else 1000L / VisualizerPacer.analysisRate(effectiveRate, analysis)
+                val period = if (settled) (if (analysis == 3) 100L else 200L) else if (analysis == 3) 16L else analysisPeriod
                 if (alive.get()) worker.postDelayed(this,
-                    (period - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(1))
+                    (period - (SystemClock.uptimeMillis() - start)).coerceAtLeast(1))
             }
         }
         fun start() {

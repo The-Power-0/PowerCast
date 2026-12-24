@@ -10,7 +10,9 @@ public final class VisualizerDelay {
     public void clear() { head = count = 0; }
 
     public void push(float[] frame, long now, int delayMs) {
-        long deadline = now + Math.max(0, Math.min(1000, delayMs));
+        pushAt(frame, now + Math.max(0, Math.min(1000, delayMs)));
+    }
+    public void pushAt(float[] frame, long deadline) {
         if (count > 0) {
             // Changes in audio buffer estimate must not reorder visual frames.
             deadline = Math.max(deadline, due[(head + count - 1) % CAPACITY]);

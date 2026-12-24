@@ -1,5 +1,12 @@
 # PowerCast changelog
 
+## [0.9.9-beta] — 2026-12-24
+
+- Rebuild Party around one coordinated palette: synchronized top/bottom chromatic beats, thick continuous side rails and eight mirrored frequency meters. No rainbow-per-band effects or timer-driven color changes. Center stays black.
+- Detect actual percussive attacks in continuous accepted PCM at 10 ms granularity. Queue their timestamps independently of FFT reads and render them on the estimated AAudio playout clock; retain manual calibration with finer 25 ms steps.
+- Preserve full stereo FFT analysis, independent display pacing, existing spatial/audio buffering and Vinyl compositor behavior. Add regression cases for quiet attacks, sustained tones, bursty polling, no invented color changes and timestamped events.
+- The estimated output clock does not measure external HDMI, Govee, TV, DAC or receiver processing. Verify timing and visual response on actual Fire TV hardware.
+
 ## [0.9.8-beta] — 2026-12-24
 
 - Party: replace the solid outline with beat-reactive top and bottom hue/width bands and mirrored 12-band frequency equalizers along the sides. Keep all graphics inside the edge safe zone, with centered album artwork and metadata.

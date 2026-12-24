@@ -67,10 +67,10 @@ class AmbientVisualizerView(context: Context, attrs: AttributeSet?) : View(conte
     }
 }
 
-/** Party: horizontal beat strips and mirrored, 12-band side meters.
- * Always confine the drawing to the edge safe zone used by the center layout. */
+/** Party: one coordinated edge color, kick/snare strips and mirrored
+ * equalizers with an unbroken outer rail for HDMI light sampling. */
 class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
-    private val paint = Paint()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val hsv = floatArrayOf(347f,1f,.85f)
     private val artHsv = FloatArray(3)
     private val signal = PartySignal()
@@ -92,8 +92,8 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         t = VisualizerGeometry.partyRing(w,h).toFloat()
     }
     fun reset() { signal.reset(seed); invalidate() }
-    fun frame(samples: FloatArray, receiving: Boolean, time: Long, reactivity: Float) {
-        signal.update(samples,receiving,time,reactivity)
+    fun frame(samples: FloatArray, receiving: Boolean, time: Long, reactivity: Float, beatAt: Long) {
+        signal.update(samples,receiving,time,reactivity,beatAt)
         invalidate()
     }
     private fun color(hue: Float, level: Float): Int {
@@ -107,28 +107,32 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         if (t <= 0f) return
         val w=width.toFloat(); val h=height.toFloat()
         val hue=signal.colors.hue()
-        // Strong hue change stays on the outermost HDMI pixels; the physical
-        // width also expands for the beat. No white flashes or center fill.
+        val light=if (signal.audible) 1f else .24f
         val depth=VisualizerGeometry.partyBeatDepth(t,signal.pulse)
-        val light=if (signal.audible) 1f else .30f
+        // A single chromatic change on the detected attack. Both edges
+        // snap together, then thickness eases back without fading the hue.
         paint.color=color(hue,light)
         c.drawRect(0f,0f,w,depth,paint)
-        paint.color=color(hue+125f,light)
         c.drawRect(0f,h-depth,w,h,paint)
+        // Keep the outside pixels continuously colored even between bands.
+        // Rounded meter ends and a small gap create definition without a
+        // disconnected multicolor staircase around the TV.
+        val rail=t*.28f
+        paint.color=color(hue,light*.78f)
+        c.drawRect(0f,depth,rail,h-depth,paint)
+        c.drawRect(w-rail,depth,w,h-depth,paint)
         val span=(h-2*t)/PartySignal.SIDE_BANDS
+        val gap=span*.07f
+        val rounding=minOf(t*.095f,span*.20f)
         for(i in 0 until PartySignal.SIDE_BANDS) {
-            // Bass at the bottom, treble at the top, with a gap between bars.
             val level=signal.levels[i]
             val y=h-t-(i+1)*span
-            val gap=span*.08f
             val barWidth=VisualizerGeometry.partySideWidth(t,level)
-            // Hue is mapped to energy as well as thickness. Even sync boxes
-            // whose edge sampling ignores brightness can see the change.
-            val bandHue=hue+48f+i*17f+level*132f
-            paint.color=color(bandHue,if (signal.audible) .88f else .20f)
-            c.drawRect(0f,y+gap,barWidth,y+span-gap,paint)
-            paint.color=color(bandHue+125f,if (signal.audible) .88f else .20f)
-            c.drawRect(w-barWidth,y+gap,w,y+span-gap,paint)
+            // Analogous colors only; frequency energy drives width and a
+            // modest hue difference so Govee sees more than brightness.
+            paint.color=color(hue+12f+level*52f,light*.94f)
+            c.drawRoundRect(-rounding,y+gap,barWidth,y+span-gap,rounding,rounding,paint)
+            c.drawRoundRect(w-barWidth,y+gap,w+rounding,y+span-gap,rounding,rounding,paint)
         }
     }
 }

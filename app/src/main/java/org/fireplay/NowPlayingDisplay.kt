@@ -60,11 +60,11 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var autoSync = prefs.getBoolean("visualizer_auto_sync", true)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
-    private val visualizer = VisualizerController { samples, receiving, time, frameNanos ->
+    private val visualizer = VisualizerController { samples, receiving, time, frameNanos, beatAt ->
         if (mode != Mode.VINYL && mode != Mode.PARTY) dynamics.update(samples, receiving, time, intensity/100f)
         when (mode) {
             Mode.ATMOSPHERE -> ambient.frame(dynamics)
-            Mode.PARTY -> partyRing.frame(samples, receiving, time, intensity/100f)
+            Mode.PARTY -> partyRing.frame(samples, receiving, time, intensity/100f, beatAt)
             Mode.VINYL -> vinyl.frame(receiving, frameNanos)
             Mode.SPECTRUM -> spectrum.frame(dynamics)
             else -> Unit
@@ -180,11 +180,11 @@ class NowPlayingDisplay(private val activity: Activity) {
             album.setTextColor(if (night) 0xff82828a.toInt() else 0xffeeeeee.toInt())
             resizeCover()
         }
-        // 0: full spectrum, 1: RMS/bass only, 2: packet activity only (Vinyl).
+        // 0: spectrum, 1: RMS/bass, 2: activity, 3: timestamped Party beats.
         val analysis = when (mode) {
             Mode.VINYL -> 2
             Mode.ATMOSPHERE -> 1
-            Mode.PARTY -> 0 // real spectrum bands plus bass/RMS
+            Mode.PARTY -> 3
             else -> 0
         }
         visualizer.configure(active && visible && mode.reactive, fps, analysis, autoSync, syncOffset,
@@ -516,9 +516,9 @@ class NowPlayingDisplay(private val activity: Activity) {
                         stopVisualizer(); applySettings(); audioSettings()
                     }
                     2 -> {
-                        val values = if (autoSync) intArrayOf(-200,-100,-50,0,50,100,200,300,500)
-                            else intArrayOf(0,50,100,200,300,500)
-                        choose("Visualizer delay adjustment", values.map {
+                        val values = if (autoSync) intArrayOf(-200,-150,-100,-75,-50,-25,0,25,50,75,100,125,150,200,250,300,400,500)
+                            else intArrayOf(0,25,50,75,100,125,150,200,250,300,400,500)
+                        choose("Visualizer timing: negative = earlier, positive = later", values.map {
                             if (it > 0) "+$it ms" else "$it ms"
                         }.toTypedArray(), values.indexOf(syncOffset)) {
                             syncOffset = values[it]; stopVisualizer()

@@ -1,20 +1,19 @@
-# PowerCast 0.9.8 Beta — Beat bands & smooth Vinyl
+# PowerCast 0.9.9 Beta — Party rebuild & PCM beat timing
 
-### Party
-- Top and bottom edge strips change to strongly contrasting hues on detected bass/RMS transients and expand with the beat.
-- Mirrored side equalizers use actual 24-band spectrum data grouped into 12 bands per side, bass at the bottom and treble at the top. Band energy changes both color and width.
-- All animated color stays within the outer 10% edge safe zone; album artwork and track metadata stay centered on black.
-- More sensitive relative onset detection for quiet tracks, with slower color movement during sustained music and no new hue steps during silence.
+### Party redesign
+- One cohesive chromatic palette. The top and bottom strips change together on detected percussive attacks and briefly expand, then rest at the new hue until another attack.
+- Eight mirrored frequency meters, continuous outer side rails, rounded inward ends, and subtle analogous meter colors. Black center and centered artwork/track metadata remain.
+- No timer-driven color cycling, arbitrary rainbow offsets, or long hue transitions. Real frequency energy drives meter width.
 
-### Vinyl
-- Rotate a cached record/album-art image as a separate composited layer, leaving the deck, platter, reflections and tonearm stationary. This avoids redrawing the entire turntable each frame.
-- Independent monotonic display-clock motor at 33⅓ RPM, consistent real-time rotation through skipped frames, smooth acceleration/coast. Always target display refresh up to 60 FPS for Vinyl; the saved rate still controls other modes.
-- Hold audio activity through short bursts/gaps, preventing repeated motor acceleration and deceleration while audio plays.
+### Synchronization
+- Analyze continuous accepted stereo PCM in 10 ms blocks, capturing kick and sharp attacks independently of the FFT sampling and screen rate.
+- Schedule beat events and spectrum windows using their sample timestamps and the estimated AAudio playout clock. Preserve a timestamped beat queue instead of losing short peaks when newer spectrum frames arrive.
+- More granular timing adjustments: Settings → Audio & performance → Visualizer delay adjustment (negative makes visuals earlier; positive makes them later). Auto remains the recommended baseline.
+- Other visualizer rendering, Vinyl motion, AirPlay, spatial DSP and audio buffering remain intact.
 
-### Reliability and verification
-- Prevent pre-write FIFO drops from resetting the accepted-PCM visualizer history; real flushes and output recovery still reset it. No change to spatial DSP or playback queue behavior.
-- Audio & performance → Audio diagnostics includes visualizer capture/delivery counts, recent audio, RMS (zero for Vinyl activity-only mode) and frame target.
-- Host regression suite checks quiet audio, beat hue changes, independent bass/treble response, silence, safe edge dimensions, stable motor rate through skipped frames, and native visualization history across FIFO overflows.
-- VersionCode 908, Android API 28 minimum, universal ARMv7/ARM64 APK, same application ID and release signing key. Physical Fire TV presentation FPS and Govee response require hardware testing.
+### Verification
+- Host tests cover percussive bursts, quiet attacks, sustained tones, real onset deadlines, dropped spectrum frames, no fabricated beat events, silence, safe edge geometry and native writer recovery.
+- Android API 28 minimum; versionCode 909; universal ARMv7/ARM64 APK with the existing package and release signing key.
+- This is a beta. Actual Govee color sampling and the latency of the display, HDMI, optical DAC and receiver chain still require in-room testing; AAudio timestamps cannot measure that external processing.
 
 Download the signed universal APK and verify SHA256SUMS.
