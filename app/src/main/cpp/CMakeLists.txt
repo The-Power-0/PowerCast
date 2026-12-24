@@ -78,11 +78,14 @@ target_compile_definitions(airplay PRIVATE
 )
 target_link_libraries(airplay PUBLIC llhttp playfair plist crypto_static)
 
+add_subdirectory(${CMAKE_SOURCE_DIR}/../../../../third_party/aubio-ledfx pc_aubio)
+
 # JNI bridge → libfireplay.so (loaded by Java System.loadLibrary)
 add_library(fireplay SHARED
     fireplay_jni.cpp
     audio_renderer_aaudio.cpp
     visualizer.cpp
+    party_intelligence.cpp
     video_renderer_mediacodec.cpp
 )
 target_include_directories(fireplay PRIVATE ${ALAC}/codec)
@@ -90,5 +93,6 @@ find_library(log-lib log)
 find_library(aaudio-lib aaudio)
 find_library(android-lib android)
 find_library(mediandk-lib mediandk)
-target_link_libraries(fireplay airplay alac_dec
+target_link_libraries(fireplay airplay alac_dec pc_aubio
     ${log-lib} ${aaudio-lib} ${android-lib} ${mediandk-lib})
+

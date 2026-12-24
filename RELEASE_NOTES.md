@@ -1,18 +1,22 @@
-# PowerCast 0.9.10 Beta — Hi-Fi Showcase
+# PowerCast 0.10.0 Beta — Audio Intelligence (Hip-Hop)
 
-### Party: full visual redesign
-- Large rounded album artwork, balanced side-by-side song typography, black center and automatic scaling for 720p, 1080p and 4K. Long titles are preflighted for a two-line fit. Other display modes retain their existing layout.
-- Continuous liquid perimeter, layered bright outer rail and soft inner fluid contour. All 24 audio spectrum bands shape the sides independently; no detached bars or full-screen color fill.
-- Artwork-derived hue palette extracted on the artwork worker, flowing around the perimeter with real audio energy and speeding up on detected attacks. Neutral or missing art uses a coordinated fallback.
+### Smarter music response
+- Hi-Fi Showcase's existing artwork, typography and fluid perimeter are retained.
+- New default **Intelligence (Hip-Hop Beta)** Party engine uses pinned aubio-ledfx percussion detection / kick classification with its bundled PFFFT FFT; native full-rate stereo-power analysis avoids canceling anti-phase audio.
+- Kick and snare attacks drive coordinated saturated Govee color accents. Rapid hats add upper-side detail without flashing the whole room. Sustained sub-bass continues to shape the perimeter without becoming a train of false beats.
+- Adaptive visualization-only gain follows loud and quiet recordings; observed rhythm intervals provide an approximate BPM and confidence, not a synthetic beat clock.
+- A bounded lock-free writer-to-worker PCM queue and fixed reusable FFT storage keep analysis off the audio writer and UI; queue overload resets analysis rather than blocking playback.
 
-### Govee and beat timing
-- Every timely PCM attack triggers an immediate common chromatic accent on the top and bottom and expands their contours. The accent holds about 90 ms before smoothly releasing into the moving artwork palette. Bright outer HDMI pixels remain intact between hits.
-- Native 10 ms PCM beat detection, estimated AAudio playout timestamps and existing manual timing trim are retained. No tempo-generated or timer-triggered beats.
-- Physical HDMI processing and the external receiver chain can still add latency. Start with Auto sync, 0 ms trim, Auto/60 FPS, and adjust in 25 ms increments near zero if necessary.
+### Govee and fallback
+- Settings → Audio & performance → Party engine: Intelligence (Hip-Hop Beta) or Legacy.
+- Govee color hold: 60, 90 (default), 120, 150 or 180 ms, with smooth return into album colors.
+- Start with Auto sync, 0 ms timing adjustment and Auto/60 FPS. Adjust in 25 ms steps for actual HDMI/receiver latency.
+- Audio diagnostics expose estimated BPM/confidence, accent count and analysis queue overruns. Physical Govee response and Fire TV performance require testing.
 
-### Verification
-- Host regression tests cover meaningful artwork hue clusters, neutral/monochrome fallback, seam-free hue interpolation, contrasting beat color selection, timed hold/release, silence, all 24 frequency bands, safe geometry and responsive showcase proportions.
-- Existing AirPlay, spatial audio, Vinyl and audio writer tests remain intact.
-- Android API 28 minimum; versionCode 910; signed universal ARMv7/ARM64 APK. Actual panel frame presentation, Govee response and subjective visual appearance require Fire TV testing.
+### Verification and compatibility
+- Automated test signals exercise kick/snare/hat separation, sustained sub-bass, quiet events, mixed attacks, silence, monotonic playout timing, queue overrun/reset and the legacy detector. Existing AirPlay, spatial audio, audio writer and visualizer regressions remain.
+- This is a beta: synthetic test results are not a real-song accuracy benchmark or proof of physical sync. Rap/hip-hop tuning is the initial target; Legacy remains available.
+- Android API 28 minimum, versionCode 1000, signed universal ARMv7/ARM64 APK. Audio and other visualizer modes remain unchanged.
+- aubio-ledfx GPL-3.0-or-later and bundled PFFFT license/source are provided in the repository, pinned to cf8c68cb98f5d37dc3dbf0b398b48d823f49d7a6.
 
 Download the signed universal APK and verify SHA256SUMS.

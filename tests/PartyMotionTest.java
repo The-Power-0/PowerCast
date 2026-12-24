@@ -53,6 +53,28 @@ public class PartyMotionTest {
         check(queue.poll(1524)==-1 && queue.poll(1525)==1525,"manual timing");
         queue.clear(); check(queue.poll(3000)==-1 && queue.next()==-1,"flush removes future events");
 
+        // Hi-hat detail should move the upper contour without overriding
+        // the Govee color cue from a genuine strong kick/snare.
+        PartySignal hiphop=new PartySignal();
+        long major=PartyBeatTimeline.pack(10000,PartyBeatTimeline.KICK|PartyBeatTimeline.ACCENT,800);
+        long hat=PartyBeatTimeline.pack(10050,PartyBeatTimeline.HAT,400);
+        hiphop.updateEvents(pcm,true,10000,1,major,-1,150);
+        check(hiphop.chromaPulse==1f && hiphop.colors.beats()==1,"strong kick drives Govee");
+        hiphop.updateEvents(pcm,true,10050,1,major,hat,150);
+        check(hiphop.colors.beats()==1 && hiphop.chromaPulse==1f,"hat does not retrigger or shorten cue");
+        hiphop.updateEvents(pcm,true,10145,1,major,hat,150);
+        check(hiphop.chromaPulse==1f,"configurable 150ms chroma hold");
+        hiphop.updateEvents(pcm,true,10255,1,major,hat,150);
+        check(hiphop.chromaPulse==0f,"chroma releases at configured hold plus fade");
+        hiphop.reset();
+        hiphop.updateEvents(pcm,true,10050,1,-1,hat,90);
+        check(hiphop.chromaPulse==0f && hiphop.colors.beats()==0,"hat only moves side band");
+        queue.clear();
+        queue.push(1000,1250,true,-25,PartyBeatTimeline.SNARE|PartyBeatTimeline.ACCENT,750);
+        long packed=queue.pollEvent(1225);
+        check(PartyBeatTimeline.time(packed)==1225 && PartyBeatTimeline.kind(packed)==10
+            && Math.abs(PartyBeatTimeline.strength(packed)-.75f)<.001f,"typed onset metadata retains playout deadline");
+
         for(int h:new int[]{720,1080,2160}) {
             float t=VisualizerGeometry.partyRing(h*16/9,h);
             for(int i=0;i<=100;i++){

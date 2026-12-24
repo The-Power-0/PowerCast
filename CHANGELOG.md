@@ -1,5 +1,12 @@
 # PowerCast changelog
 
+## [0.10.0-beta] — 2026-12-24
+
+- Add native Party Intelligence (Hip-Hop Beta): pinned aubio-ledfx drum onset/kick classification and PFFFT full-rate stereo FFT, dedicated nonblocking PCM hop queue, adaptive display gain and evidence-based tempo confidence.
+- Separate kick/snare accents from rapid hi-hat ripples, suppress sustained 808 retriggers, and keep Hi-Fi Showcase layout and palette.
+- Keep Legacy engine as selectable fallback; adjustable 60–180 ms Govee pulse hold, existing audio sync/trim and diagnostics.
+- Add isolated/mixed impulse, quiet gain, sustained bass, silence, queue overflow/reset, typed deadline/pulse regression tests.
+
 ## [0.9.10-beta] — 2026-12-24
 
 - Rebuild Party as Hi-Fi Showcase: large left-side album artwork, display-scaled editorial typography, adaptive two-line titles and a black, uncluttered center. Restore the original layout when leaving Party.

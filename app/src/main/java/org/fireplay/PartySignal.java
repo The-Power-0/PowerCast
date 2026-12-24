@@ -16,6 +16,10 @@ public final class PartySignal {
         pulse=chromaPulse=activity=energy=0; audible=false; last=-1; seenBeat=-1; acceptedBeat=-1;
     }
     public void update(float[] sample, boolean receiving, long now, float reactivity, long beatAt) {
+        updateEvents(sample,receiving,now,reactivity,PartyBeatTimeline.pack(beatAt,PartyBeatTimeline.ACCENT,1000),-1,90);
+    }
+    public void updateEvents(float[] sample, boolean receiving,long now,float reactivity,long event,long minor,int holdMs){
+        long beatAt=PartyBeatTimeline.time(event);
         float dt=last<0?.0167f:Math.max(.001f,Math.min(.25f,(now-last)*.001f));
         last=now;
         float gain=Math.max(.25f,Math.min(1.5f,reactivity));
@@ -26,15 +30,20 @@ public final class PartySignal {
             seenBeat=beatAt;
         }
         long age=beatAt>0?now-beatAt:Long.MAX_VALUE;
-        boolean activeBeat=beatAt==acceptedBeat && age>=0 && age<=230;
+        int hold=Math.max(60,Math.min(180,holdMs));
+        boolean activeBeat=beatAt==acceptedBeat && age>=0 && age<=hold+140;
+        long minorAge=minor>=0?now-PartyBeatTimeline.time(minor):Long.MAX_VALUE;
+        int minorKind=PartyBeatTimeline.kind(minor);
+        float ripple=minorAge>=0&&minorAge<130?PartyBeatTimeline.strength(minor)*(float)Math.exp(-minorAge/55.0):0f;
         float rms=receiving?unit(sample[24]):0f;
         audible=rms>.00015f||activeBeat;
         // Start at full attack; ease out to exactly zero without a tail jump.
-        float p=activeBeat?unit(gain*(float)Math.exp(-age/90.0)):0;
-        pulse=p*(activeBeat?unit((230-age)/55f):0f);
+        float p=activeBeat?unit(gain*(.65f+.35f*PartyBeatTimeline.strength(event))*(float)Math.exp(-age/90.0)):0;
+        pulse=p*(activeBeat?unit((hold+140-age)/55f):0f);
+        if((minorKind&(PartyBeatTimeline.KICK|PartyBeatTimeline.SNARE))!=0)pulse=Math.max(pulse,ripple*.45f);
         // A saturated beat cue holds for 90 ms (5+ frames at 60 Hz) before
         // easing out; HDMI boxes can react to an actual hue change.
-        float chroma=activeBeat?unit((190-age)/100f):0;
+        float chroma=activeBeat?unit((hold+100-age)/100f):0;
         chromaPulse=chroma*chroma*(3f-2f*chroma);
         activity+=( (audible?1f:0f)-activity)*coef(dt,audible?.045f:.21f);
         energy+=(unit((float)Math.sqrt(rms)*gain)-energy)*coef(dt,.12f);
@@ -46,6 +55,7 @@ public final class PartySignal {
             float peak=receiving?unit(sample[i]):0;
             float target=unit((peak-.13f)*1.28f*gain);
             target*=target;
+            if(i>=18 && (minorKind&PartyBeatTimeline.HAT)!=0)target=unit(target+ripple*.45f);
             levels[i]+=(target-levels[i])*(target>levels[i]?attack:release);
             if(levels[i]<.002f)levels[i]=0;
         }

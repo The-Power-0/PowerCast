@@ -63,13 +63,15 @@ class NowPlayingDisplay(private val activity: Activity) {
     private fun rateLabel(rate: Int) = if (rate == 0) "Auto (up to 60 FPS)" else "$rate FPS"
     private var intensity = prefs.getInt("visualizer_intensity", 100).coerceIn(25,150)
     private var autoSync = prefs.getBoolean("visualizer_auto_sync", true)
+    private var intelligentParty = prefs.getBoolean("party_intelligence", true)
+    private var goveeHold = prefs.getInt("party_govee_hold", 90).coerceIn(60,180)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
-    private val visualizer = VisualizerController { samples, receiving, time, frameNanos, beatAt ->
+    private val visualizer = VisualizerController { samples, receiving, time, frameNanos, beatAt, minorAt ->
         if (mode != Mode.VINYL && mode != Mode.PARTY) dynamics.update(samples, receiving, time, intensity/100f)
         when (mode) {
             Mode.ATMOSPHERE -> ambient.frame(dynamics)
-            Mode.PARTY -> partyRing.frame(samples, receiving, time, intensity/100f, beatAt)
+            Mode.PARTY -> partyRing.frame(samples, receiving, time, intensity/100f, beatAt, minorAt, goveeHold)
             Mode.VINYL -> vinyl.frame(receiving, frameNanos)
             Mode.SPECTRUM -> spectrum.frame(dynamics)
             else -> Unit
@@ -266,7 +268,7 @@ class NowPlayingDisplay(private val activity: Activity) {
             else -> 0
         }
         visualizer.configure(active && visible && mode.reactive, fps, analysis, autoSync, syncOffset,
-            activity.windowManager.defaultDisplay.refreshRate)
+            activity.windowManager.defaultDisplay.refreshRate, intelligentParty)
     }
 
     fun resume() {
@@ -456,7 +458,8 @@ class NowPlayingDisplay(private val activity: Activity) {
             .putBoolean("transitions", transitions).putString("visualizer_mode",mode.name)
             .putInt("visualizer_fps",fps).putInt("visualizer_intensity",intensity)
             .putBoolean("visualizer_auto_sync", autoSync)
-            .putInt("visualizer_sync_offset", syncOffset).apply()
+            .putInt("visualizer_sync_offset", syncOffset)
+            .putBoolean("party_intelligence",intelligentParty).putInt("party_govee_hold",goveeHold).apply()
         if (visible && active) {
             finishAnimations()
             update(state, true)
@@ -502,7 +505,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                     8 -> {
                         stopVisualizer()
                         mode=Mode.CLASSIC; fps=0; intensity=100
-                        autoSync=true; syncOffset=0
+                        autoSync=true; syncOffset=0; intelligentParty=true; goveeHold=90
                         style=0; brightness=75; saturation=100
                         minimal=false; transitions=true; applySettings()
                     }
@@ -577,7 +580,9 @@ class NowPlayingDisplay(private val activity: Activity) {
         val options = arrayOf("Audio buffer · ${labels[profile]}",
             "Visualizer sync · ${if (autoSync) "Auto (output estimate)" else "Manual"}",
             "Visualizer delay adjustment · $offsetLabel",
-            "Audio diagnostics", "Spatial audio · ${AudioPreferences.spatialLabels[AudioPreferences.spatialMode(activity)]}")
+            "Audio diagnostics", "Spatial audio · ${AudioPreferences.spatialLabels[AudioPreferences.spatialMode(activity)]}",
+            "Party engine · ${if(intelligentParty) "Intelligence (Hip-Hop Beta)" else "Legacy"}",
+            "Govee color hold · ${goveeHold} ms")
         dialog = AlertDialog.Builder(activity).setTitle("Audio & performance")
             .setItems(options) { _, which ->
                 when (which) {
@@ -606,6 +611,13 @@ class NowPlayingDisplay(private val activity: Activity) {
                     }
                     3 -> audioDiagnostics()
                     4 -> spatialSettings()
+                    5 -> choose("Party analysis engine",arrayOf("Intelligence · hip-hop tuned (beta)","Legacy · previous detector"),if(intelligentParty)0 else 1){
+                        intelligentParty=it==0; stopVisualizer()
+                    }
+                    6 -> {
+                        val holds=intArrayOf(60,90,120,150,180)
+                        choose("Govee color pulse hold",holds.map{"${it} ms"}.toTypedArray(),holds.indexOf(goveeHold)){goveeHold=holds[it]}
+                    }
                 }
             }.setNegativeButton("Close", null).show()
     }

@@ -134,10 +134,10 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
 
     fun reset() { signal.reset();beatHue=Float.NaN;beatGradient=null;invalidate() }
 
-    fun frame(samples: FloatArray, receiving: Boolean, time: Long, reactivity: Float, beatAt: Long) {
+    fun frame(samples: FloatArray, receiving: Boolean, time: Long, reactivity: Float, beatAt: Long, minorAt: Long, holdMs: Int) {
         val prior=signal.colors.beats()
         val angle=signal.colors.angle()
-        signal.update(samples,receiving,time,reactivity,beatAt)
+        signal.updateEvents(samples,receiving,time,reactivity,beatAt,minorAt,holdMs)
         if(signal.colors.beats()!=prior){
             beatHue=PartyPalette.beatAccent(hues,angle,beatHue)
             rebuildBeatShader()

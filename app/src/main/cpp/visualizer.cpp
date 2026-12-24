@@ -1,5 +1,6 @@
 #include "visualizer.h"
 #include "party_beat.h"
+#include "party_intelligence.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -10,7 +11,7 @@ namespace {
 constexpr int N = 1024;
 constexpr float RATE = 22050.0f; // 44.1kHz PCM, averaged in pairs.
 constexpr float PI = 3.14159265358979323846f;
-std::atomic<bool> enabled{false}, beats_enabled{false};
+std::atomic<bool> enabled{false}, beats_enabled{false}, intelligent_enabled{false};
 std::atomic<uint32_t> epoch{1};
 std::atomic_flag gate = ATOMIC_FLAG_INIT;
 
@@ -99,10 +100,11 @@ float band_power(const std::array<float,N/2> &power, float low, float high) {
 }
 }
 
-void powercast_visualizer_enable(bool value, bool beats) {
+void powercast_visualizer_enable(bool value, bool beats, bool intelligent) {
+    const bool intelligenceChanged = intelligent_enabled.exchange(value && beats && intelligent, std::memory_order_acq_rel) != (value && beats && intelligent);
     // Reset on every actual change; no lock is taken by the lifecycle caller.
     const bool changed = beats_enabled.exchange(value && beats, std::memory_order_acq_rel) != (value && beats);
-    if ((enabled.exchange(value, std::memory_order_acq_rel) != value) || changed)
+    if ((enabled.exchange(value, std::memory_order_acq_rel) != value) || changed || intelligenceChanged)
         epoch.fetch_add(1, std::memory_order_acq_rel);
 }
 
@@ -114,9 +116,13 @@ void powercast_visualizer_reset() {
 
 void powercast_visualizer_push(const void *pcm, int frames, int64_t accepted, int64_t presentation) {
     if (!enabled.load(std::memory_order_acquire) || !pcm || frames <= 0) return;
+    const uint32_t e = epoch.load(std::memory_order_acquire);
+    if (intelligent_enabled.load(std::memory_order_acquire)) {
+        pc_party_push(pcm,frames,accepted,presentation,e);
+        return;
+    }
     TryGate lock;
     if (!lock.acquired || !enabled.load(std::memory_order_acquire)) return;
-    const uint32_t e = epoch.load(std::memory_order_acquire);
     synchronize_epoch(e);
     const bool detect = beats_enabled.load(std::memory_order_relaxed);
     tail_time={accepted,presentation};
@@ -151,8 +157,14 @@ void powercast_visualizer_push(const void *pcm, int frames, int64_t accepted, in
 
 uint32_t powercast_visualizer_epoch() { return epoch.load(std::memory_order_acquire); }
 
-bool powercast_visualizer_read_beat(int64_t *timing) {
+uint32_t powercast_visualizer_overruns(){return pc_party_overruns();}
+
+bool powercast_visualizer_read_beat(int64_t *timing, int64_t *details) {
     if (!timing || !powercast_visualizer_beats_enabled()) return false;
+    const auto e=epoch.load(std::memory_order_acquire);
+    if(intelligent_enabled.load(std::memory_order_acquire)) {
+        return pc_party_event(timing,details,e) && e==epoch.load(std::memory_order_acquire);
+    }
     TryGate lock;
     if (!lock.acquired || !powercast_visualizer_beats_enabled()) return false;
     synchronize_epoch(epoch.load(std::memory_order_acquire));
@@ -160,11 +172,16 @@ bool powercast_visualizer_read_beat(int64_t *timing) {
     const auto event=beat_events[beat_head];
     beat_head=(beat_head+1)%int(beat_events.size()); --beat_count;
     timing[0]=event.accepted; timing[1]=event.presentation;
+    if(details){details[0]=PC_ACCENT;details[1]=1000;details[2]=details[3]=0;}
     return true;
 }
 
 bool powercast_visualizer_read(float *values, int analysis, int64_t *timing) {
     if (!values || !enabled.load(std::memory_order_acquire)) return false;
+    if(analysis==PC_VIS_PARTY && intelligent_enabled.load(std::memory_order_acquire)){
+        const auto e=epoch.load(std::memory_order_acquire);
+        return pc_party_spectrum(values,timing,e) && e==epoch.load(std::memory_order_acquire);
+    }
     std::array<int16_t,N> l{}, r{};
     uint32_t e;
     {

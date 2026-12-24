@@ -8,7 +8,7 @@ enum PcVisAnalysis { PC_VIS_SPECTRUM = 0, PC_VIS_AMBIENT = 1, PC_VIS_ACTIVITY = 
 
 // Disabled mode is an atomic flag check only. Producer never waits, allocates,
 // calls JNI, or performs an FFT. Consumer analysis happens off the UI thread.
-void powercast_visualizer_enable(bool enabled, bool beats = false);
+void powercast_visualizer_enable(bool enabled, bool beats = false, bool intelligent = false);
 bool powercast_visualizer_beats_enabled();
 bool powercast_visualizer_is_enabled();
 void powercast_visualizer_reset();
@@ -17,4 +17,5 @@ void powercast_visualizer_push(const void *stereo_pcm16, int frames,
 uint32_t powercast_visualizer_epoch();
 bool powercast_visualizer_read(float *values, int analysis = PC_VIS_SPECTRUM, int64_t *timing = nullptr);
 // Returns one ordered event: accepted PCM time and estimated presentation time.
-bool powercast_visualizer_read_beat(int64_t *timing);
+bool powercast_visualizer_read_beat(int64_t *timing, int64_t *details = nullptr);
+uint32_t powercast_visualizer_overruns();

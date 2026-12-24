@@ -404,8 +404,8 @@ Java_org_fireplay_MainActivity_nativeStop(JNIEnv *, jclass) {
 }
 
 JNIEXPORT void JNICALL
-Java_org_fireplay_MainActivity_nativeVisualizerEnable(JNIEnv *, jclass, jboolean enabled, jint analysis) {
-    powercast_visualizer_enable(enabled == JNI_TRUE, analysis == PC_VIS_PARTY);
+Java_org_fireplay_MainActivity_nativeVisualizerEnable(JNIEnv *, jclass, jboolean enabled, jint analysis, jboolean intelligent) {
+    powercast_visualizer_enable(enabled == JNI_TRUE, analysis == PC_VIS_PARTY, intelligent == JNI_TRUE);
 }
 
 JNIEXPORT jboolean JNICALL
@@ -424,11 +424,16 @@ Java_org_fireplay_MainActivity_nativeVisualizerRead(JNIEnv *env, jclass, jfloatA
 JNIEXPORT jboolean JNICALL
 Java_org_fireplay_MainActivity_nativeVisualizerReadBeat(JNIEnv *env, jclass, jlongArray timing) {
     if (!timing || env->GetArrayLength(timing) < 2) return JNI_FALSE;
-    int64_t times[2]{};
-    if (!powercast_visualizer_read_beat(times)) return JNI_FALSE;
-    const jlong out[2]={static_cast<jlong>(times[0]),static_cast<jlong>(times[1])};
-    env->SetLongArrayRegion(timing,0,2,out);
+    int64_t times[2]{},details[4]{};
+    if (!powercast_visualizer_read_beat(times, details)) return JNI_FALSE;
+    const jlong out[6]={times[0],times[1],details[0],details[1],details[2],details[3]};
+    env->SetLongArrayRegion(timing,0,env->GetArrayLength(timing)>=6 ? 6 : 2,out);
     return JNI_TRUE;
+}
+
+JNIEXPORT jint JNICALL
+Java_org_fireplay_MainActivity_nativeVisualizerOverruns(JNIEnv *, jclass) {
+    return static_cast<jint>(powercast_visualizer_overruns());
 }
 
 JNIEXPORT jlong JNICALL
