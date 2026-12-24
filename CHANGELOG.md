@@ -1,5 +1,13 @@
 # PowerCast changelog
 
+## [0.9.10-beta] — 2026-12-24
+
+- Rebuild Party as Hi-Fi Showcase: large left-side album artwork, display-scaled editorial typography, adaptive two-line titles and a black, uncluttered center. Restore the original layout when leaving Party.
+- Replace bars and rectangular slabs with two seamless fluid perimeter contours driven by all 24 spectrum bands. Keep the maximum extent inside the edge safe zone and preserve a bright outer rail for HDMI sampling.
+- Extract meaningful hues from the album artwork on the existing artwork worker; interpolate saturated colors around a seamless sweep gradient. Real PCM energy moves the palette and actual timestamped attacks accelerate it. Silence stops the flow.
+- Synchronize the top and bottom chromatic pulse on each detected attack. Hold a contrasting artwork-derived accent for about 90 ms, then ease back into the gradient; expand the horizontal contours at the same deadline. Preserve the AAudio timestamp estimate and manual sync trim.
+- Add host regression coverage for palette extraction, monochrome fallback, pulse timing, contrast, 24-band geometry and 720p/1080p/4K showcase proportions. Physical Fire TV/Govee visual quality and external latency still need room testing.
+
 ## [0.9.9-beta] — 2026-12-24
 
 - Rebuild Party around one coordinated palette: synchronized top/bottom chromatic beats, thick continuous side rails and eight mirrored frequency meters. No rainbow-per-band effects or timer-driven color changes. Center stays black.

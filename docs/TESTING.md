@@ -95,3 +95,10 @@ The host passive sum/difference projection measures encoded cues; it is not a mo
 - [ ] On the Govee setup, play familiar tracks with clear attacks and sustained sections. Confirm both horizontal edges change together only on attacks; side rails stay contiguous, with distinct bass-to-treble meter movement and no center bleed.
 - [ ] Start Auto sync, 0 ms adjustment and Auto/60 FPS. Record TV, ambient lights and receiver audio together. If hue changes lag the audible kick, reduce the adjustment in 25 ms steps; if they lead, increase it. Compare multiple tracks and report residual offset and Govee-only lag separately.
 - [ ] Seek, pause/resume and switch modes during playback; old queued beat events must not replay. Check PCM beat counts and audio XRuns/drops in diagnostics.
+
+### Hi-Fi Showcase (0.9.10)
+
+- [ ] At 720p/1080p/4K, verify the left album artwork occupies roughly one third of screen width, with balanced right-hand metadata, generous edge insets and no clipping for long titles, CJK text or missing fields. Switch back to all other visualizers and confirm original typography, artwork and insets.
+- [ ] Try vivid, monochrome and neutral covers: the perimeter uses a few coherent artwork hues, stays saturated at the exact picture edges, flows smoothly with real energy and stops flowing on silence. No center tint or discontinuous blocks.
+- [ ] Confirm real kicks/snare attacks make top and bottom change to the same chromatic accent for roughly 90 ms, then blend back smoothly. Check actual Govee response on multiple tracks, and compare to the display itself before tuning delay.
+- [ ] Compare measured presentation cadence and output diagnostics on Fire TV 4K Plus and Lite, with Auto/60 and 30 FPS. No new audio drops; no per-frame bitmap or full-screen glow passes.

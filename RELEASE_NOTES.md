@@ -1,19 +1,18 @@
-# PowerCast 0.9.9 Beta — Party rebuild & PCM beat timing
+# PowerCast 0.9.10 Beta — Hi-Fi Showcase
 
-### Party redesign
-- One cohesive chromatic palette. The top and bottom strips change together on detected percussive attacks and briefly expand, then rest at the new hue until another attack.
-- Eight mirrored frequency meters, continuous outer side rails, rounded inward ends, and subtle analogous meter colors. Black center and centered artwork/track metadata remain.
-- No timer-driven color cycling, arbitrary rainbow offsets, or long hue transitions. Real frequency energy drives meter width.
+### Party: full visual redesign
+- Large rounded album artwork, balanced side-by-side song typography, black center and automatic scaling for 720p, 1080p and 4K. Long titles are preflighted for a two-line fit. Other display modes retain their existing layout.
+- Continuous liquid perimeter, layered bright outer rail and soft inner fluid contour. All 24 audio spectrum bands shape the sides independently; no detached bars or full-screen color fill.
+- Artwork-derived hue palette extracted on the artwork worker, flowing around the perimeter with real audio energy and speeding up on detected attacks. Neutral or missing art uses a coordinated fallback.
 
-### Synchronization
-- Analyze continuous accepted stereo PCM in 10 ms blocks, capturing kick and sharp attacks independently of the FFT sampling and screen rate.
-- Schedule beat events and spectrum windows using their sample timestamps and the estimated AAudio playout clock. Preserve a timestamped beat queue instead of losing short peaks when newer spectrum frames arrive.
-- More granular timing adjustments: Settings → Audio & performance → Visualizer delay adjustment (negative makes visuals earlier; positive makes them later). Auto remains the recommended baseline.
-- Other visualizer rendering, Vinyl motion, AirPlay, spatial DSP and audio buffering remain intact.
+### Govee and beat timing
+- Every timely PCM attack triggers an immediate common chromatic accent on the top and bottom and expands their contours. The accent holds about 90 ms before smoothly releasing into the moving artwork palette. Bright outer HDMI pixels remain intact between hits.
+- Native 10 ms PCM beat detection, estimated AAudio playout timestamps and existing manual timing trim are retained. No tempo-generated or timer-triggered beats.
+- Physical HDMI processing and the external receiver chain can still add latency. Start with Auto sync, 0 ms trim, Auto/60 FPS, and adjust in 25 ms increments near zero if necessary.
 
 ### Verification
-- Host tests cover percussive bursts, quiet attacks, sustained tones, real onset deadlines, dropped spectrum frames, no fabricated beat events, silence, safe edge geometry and native writer recovery.
-- Android API 28 minimum; versionCode 909; universal ARMv7/ARM64 APK with the existing package and release signing key.
-- This is a beta. Actual Govee color sampling and the latency of the display, HDMI, optical DAC and receiver chain still require in-room testing; AAudio timestamps cannot measure that external processing.
+- Host regression tests cover meaningful artwork hue clusters, neutral/monochrome fallback, seam-free hue interpolation, contrasting beat color selection, timed hold/release, silence, all 24 frequency bands, safe geometry and responsive showcase proportions.
+- Existing AirPlay, spatial audio, Vinyl and audio writer tests remain intact.
+- Android API 28 minimum; versionCode 910; signed universal ARMv7/ARM64 APK. Actual panel frame presentation, Govee response and subjective visual appearance require Fire TV testing.
 
 Download the signed universal APK and verify SHA256SUMS.

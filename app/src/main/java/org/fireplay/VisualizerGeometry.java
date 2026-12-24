@@ -14,10 +14,41 @@ public final class VisualizerGeometry {
         System.arraycopy(values, 0, edges, 0, 16);
     }
     public static float partyBeatDepth(float thickness,float pulse) {
-        return thickness*(.60f+.40f*Math.max(0f,Math.min(1f,pulse)));
+        return thickness*(.38f+.36f*unit(pulse));
     }
     public static float partySideWidth(float thickness,float level) {
-        return thickness*(.32f+.68f*Math.max(0f,Math.min(1f,level)));
+        return thickness*(.35f+.65f*unit(level));
+    }
+    public static float partyBase(float thickness) { return thickness*.35f; }
+
+    /** Neighbor-weighted profile with no interpolation overshoot. All 24 bands
+     * stay independent, but adjacent points naturally join into a fluid wave. */
+    public static float partyProfileWidth(float thickness,float[] levels,int index) {
+        if(levels.length==0)return partyBase(thickness);
+        int i=Math.max(0,Math.min(levels.length-1,index));
+        float level=.70f*unit(levels[i])+.15f*unit(levels[Math.max(0,i-1)])
+            +.15f*unit(levels[Math.min(levels.length-1,i+1)]);
+        return partySideWidth(thickness,level);
+    }
+    private static float unit(float value){
+        return Float.isFinite(value)?Math.max(0f,Math.min(1f,value)):0f;
+    }
+
+    public static int partyHorizontalInset(int width,int height) {
+        return Math.max(partyRing(width,height),Math.round(width*.12f));
+    }
+    public static int partyVerticalInset(int width,int height) {
+        return Math.max(partyRing(width,height),Math.round(height*.10f));
+    }
+    public static int partyGap(int innerWidth){return Math.max(0,Math.round(innerWidth*.07f));}
+    public static float partyTitleSize(int innerWidth,int innerHeight) {
+        return Math.max(0,Math.min(innerWidth*.067f,innerHeight*.114f));
+    }
+    public static float partyArtistSize(int innerWidth,int innerHeight) {
+        return Math.max(0,Math.min(innerWidth*.035f,innerHeight*.062f));
+    }
+    public static float partyAlbumSize(int innerWidth,int innerHeight) {
+        return Math.max(0,Math.min(innerWidth*.024f,innerHeight*.043f));
     }
     /** Stylus follows the actual groove while preserving fixed arm length. */
     public static void vinylStylus(float cx, float cy, float pivotX, float pivotY,
@@ -32,6 +63,6 @@ public final class VisualizerGeometry {
         tip[1] = cy + dy/distance*along + dx/distance*cross;
     }
     public static int partyCover(int width, int height) {
-        return Math.max(0, Math.min(Math.round(width * .34f), Math.round(height * .43f)));
+        return Math.max(0, Math.min(Math.round(width * .45f), Math.round(height * .76f)));
     }
 }

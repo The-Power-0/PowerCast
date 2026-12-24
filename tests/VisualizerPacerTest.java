@@ -37,10 +37,16 @@ public final class VisualizerPacerTest {
             VisualizerPacer.analysisRate(15,0)==15,"independent FFT/activity rates");
         for(int[] dims:new int[][]{{1280,720},{1920,1080},{3840,2160}}) {
             int band=VisualizerGeometry.partyRing(dims[0],dims[1]);
-            int innerWidth=dims[0]-2*band, innerHeight=dims[1]-2*band;
+            int insetX=VisualizerGeometry.partyHorizontalInset(dims[0],dims[1]);
+            int insetY=VisualizerGeometry.partyVerticalInset(dims[0],dims[1]);
+            int innerWidth=dims[0]-2*insetX, innerHeight=dims[1]-2*insetY;
             int cover=VisualizerGeometry.partyCover(innerWidth,innerHeight);
-            check(band>=dims[1]*.095 && band<=dims[1]*.105,"thick edge");
-            check(cover>0 && cover<=innerHeight*.44 && cover<=innerWidth*.35,"center art fits");
+            int textWidth=innerWidth-cover-VisualizerGeometry.partyGap(innerWidth);
+            check(insetX>=band && insetY>=band,"safe edge insets");
+            check(band>=dims[1]*.095 && band<=dims[1]*.105,"bounded perimeter");
+            check(cover>=dims[0]*.33 && cover<=dims[0]*.35,"showcase artwork occupies approved 34% width");
+            check(cover<=innerHeight*.77 && textWidth>=dims[0]*.35,"center art and text fit");
+            check(VisualizerGeometry.partyTitleSize(innerWidth,innerHeight)>=dims[0]*.045,"large legible showcase typography");
         }
         System.out.println("PowerCast visualizer pacing: PASS (15/24/30/45/60, display cap, adaptive down/up, idle wake, independent sampling, party geometry)");
     }

@@ -67,73 +67,151 @@ class AmbientVisualizerView(context: Context, attrs: AttributeSet?) : View(conte
     }
 }
 
-/** Party: one coordinated edge color, kick/snare strips and mirrored
- * equalizers with an unbroken outer rail for HDMI light sampling. */
+/** Hi-Fi Showcase: one continuous, edge-confined fluid shape. A single
+ * artwork-derived sweep shader flows around all four sides, while the 24
+ * actual spectral bands determine the mirrored contours. Reuse all drawing
+ * objects; no frame bitmaps, blur passes, per-frame shader creation or center fills. */
 class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val hsv = floatArrayOf(347f,1f,.85f)
-    private val artHsv = FloatArray(3)
+    private val hsv = floatArrayOf(0f, .92f, .85f)
     private val signal = PartySignal()
-    private var seed = 347f
+    private val wide = Path()
+    private val core = Path()
+    private val rotation = Matrix()
+    private val stops = IntArray(49)
+    private var hues = PartyPalette.fromPixels(null)
+    private var gradient: SweepGradient? = null
+    private var beatGradient: LinearGradient? = null
+    private var beatHue = Float.NaN
     private var t = 0f
     private var brightness = .75f
-    private var saturation = 1f
-    fun theme(primary: Int, accent: Int, brightness: Int, saturation: Int) {
-        Color.colorToHSV(primary,artHsv)
-        if (artHsv[1] < .16f || artHsv[2] < .16f) Color.colorToHSV(accent,artHsv)
-        val next = if (artHsv[1] < .16f || artHsv[2] < .16f) 347f else artHsv[0]
-        if (next != seed) { seed=next; signal.reset(seed) }
-        this.brightness = (brightness/100f).coerceIn(0f,1f)
-        this.saturation = (.72f+.28f*saturation/100f).coerceIn(.72f,1f)
+    private var saturation = .92f
+
+    fun theme(artworkHues: FloatArray?, brightness: Int, saturation: Int) {
+        val next = artworkHues ?: PartyPalette.fromPixels(null)
+        val b=(brightness/100f).coerceIn(0f,1f)
+        val s=(.72f+.24f*saturation/100f).coerceIn(.72f,1f)
+        if (!hues.contentEquals(next) || this.brightness!=b || this.saturation!=s || gradient==null) {
+            hues=next
+            this.brightness=b
+            this.saturation=s
+            rebuildShader()
+        }
         invalidate()
     }
+
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
-        t = VisualizerGeometry.partyRing(w,h).toFloat()
+        t=VisualizerGeometry.partyRing(w,h).toFloat()
+        rebuildShader()
     }
-    fun reset() { signal.reset(seed); invalidate() }
+
+    private fun rebuildShader() {
+        if(width<=0 || height<=0)return
+        // Interpolate in hue, not RGB, keeping strong chroma across the ring.
+        // The last stop equals the first, so the moving gradient has no seam.
+        hsv[1]=saturation; hsv[2]=brightness
+        for(i in stops.indices) {
+            hsv[0]=PartyPalette.hueAt(hues,i.toFloat()/(stops.size-1))
+            stops[i]=Color.HSVToColor(hsv)
+        }
+        stops[stops.lastIndex]=stops[0]
+        gradient=SweepGradient(width*.5f,height*.5f,stops,null)
+        rebuildBeatShader()
+    }
+
+    private fun rebuildBeatShader() {
+        if(height<=0 || !beatHue.isFinite()){beatGradient=null;return}
+        hsv[0]=beatHue;hsv[1]=saturation;hsv[2]=brightness
+        val opaque=Color.HSVToColor(hsv)
+        val clear=opaque and 0x00ffffff
+        // Same accent on both horizontal edges, fading into the side
+        // spectrum instead of introducing unrelated rainbow sections.
+        beatGradient=LinearGradient(0f,0f,0f,height.toFloat(),
+            intArrayOf(opaque,opaque,clear,clear,opaque,opaque),
+            floatArrayOf(0f,.047f,.15f,.85f,.953f,1f),Shader.TileMode.CLAMP)
+    }
+
+    fun reset() { signal.reset();beatHue=Float.NaN;beatGradient=null;invalidate() }
+
     fun frame(samples: FloatArray, receiving: Boolean, time: Long, reactivity: Float, beatAt: Long) {
+        val prior=signal.colors.beats()
+        val angle=signal.colors.angle()
         signal.update(samples,receiving,time,reactivity,beatAt)
+        if(signal.colors.beats()!=prior){
+            beatHue=PartyPalette.beatAccent(hues,angle,beatHue)
+            rebuildBeatShader()
+        }
         invalidate()
     }
-    private fun color(hue: Float, level: Float): Int {
-        hsv[0] = (hue%360f+360f)%360f
-        hsv[1] = saturation
-        hsv[2] = (brightness*level).coerceIn(0f,1f)
-        return Color.HSVToColor(hsv)
+
+    // A winding hole in a screen-covering outer rectangle makes one seamless
+    // perimeter. All inner control points are bounded to the shared safe
+    // edge zone. No separate corner rectangles or disconnected side bars.
+    private fun rim(path: Path, w: Float, h: Float, scale: Float) {
+        val b=VisualizerGeometry.partyBase(t)
+        val top=b+(VisualizerGeometry.partyBeatDepth(t,signal.pulse)-b)*scale
+        path.rewind()
+        path.fillType=Path.FillType.EVEN_ODD
+        path.addRect(0f,0f,w,h,Path.Direction.CW)
+        path.moveTo(b,b)
+        path.cubicTo(w*.27f,b,w*.34f,top,w*.5f,top)
+        path.cubicTo(w*.66f,top,w*.73f,b,w-b,b)
+        val bands=PartySignal.SIDE_BANDS
+        val span=(h-2*b)/bands
+        var x=w-b; var y=b
+        // Right spectrum: treble at top, bass at bottom. Controlled cubic
+        // segments cannot overshoot the endpoints or the safe perimeter.
+        for(i in 0 until bands) {
+            val depth=b+(VisualizerGeometry.partyProfileWidth(t,signal.levels,bands-1-i)-b)*scale
+            val nx=w-depth; val ny=b+(i+.5f)*span
+            val mid=(y+ny)*.5f
+            path.cubicTo(x,mid,nx,mid,nx,ny)
+            x=nx; y=ny
+        }
+        var mid=(y+h-b)*.5f
+        path.cubicTo(x,mid,w-b,mid,w-b,h-b)
+        path.cubicTo(w*.73f,h-b,w*.66f,h-top,w*.5f,h-top)
+        path.cubicTo(w*.34f,h-top,w*.27f,h-b,b,h-b)
+        x=b; y=h-b
+        // Left spectrum is the exact geometry mirror, but the global sweep
+        // shader carries colors around the complete loop without a seam.
+        for(i in 0 until bands) {
+            val depth=b+(VisualizerGeometry.partyProfileWidth(t,signal.levels,i)-b)*scale
+            val nx=depth; val ny=h-b-(i+.5f)*span
+            mid=(y+ny)*.5f
+            path.cubicTo(x,mid,nx,mid,nx,ny)
+            x=nx; y=ny
+        }
+        mid=(y+b)*.5f
+        path.cubicTo(x,mid,b,mid,b,b)
+        path.close()
     }
+
     override fun onDraw(c: Canvas) {
         c.drawColor(Color.BLACK)
-        if (t <= 0f) return
+        val shader=gradient ?: return
+        if(t<=0f)return
         val w=width.toFloat(); val h=height.toFloat()
-        val hue=signal.colors.hue()
-        val light=if (signal.audible) 1f else .24f
-        val depth=VisualizerGeometry.partyBeatDepth(t,signal.pulse)
-        // A single chromatic change on the detected attack. Both edges
-        // snap together, then thickness eases back without fading the hue.
-        paint.color=color(hue,light)
-        c.drawRect(0f,0f,w,depth,paint)
-        c.drawRect(0f,h-depth,w,h,paint)
-        // Keep the outside pixels continuously colored even between bands.
-        // Rounded meter ends and a small gap create definition without a
-        // disconnected multicolor staircase around the TV.
-        val rail=t*.28f
-        paint.color=color(hue,light*.78f)
-        c.drawRect(0f,depth,rail,h-depth,paint)
-        c.drawRect(w-rail,depth,w,h-depth,paint)
-        val span=(h-2*t)/PartySignal.SIDE_BANDS
-        val gap=span*.07f
-        val rounding=minOf(t*.095f,span*.20f)
-        for(i in 0 until PartySignal.SIDE_BANDS) {
-            val level=signal.levels[i]
-            val y=h-t-(i+1)*span
-            val barWidth=VisualizerGeometry.partySideWidth(t,level)
-            // Analogous colors only; frequency energy drives width and a
-            // modest hue difference so Govee sees more than brightness.
-            paint.color=color(hue+12f+level*52f,light*.94f)
-            c.drawRoundRect(-rounding,y+gap,barWidth,y+span-gap,rounding,rounding,paint)
-            c.drawRoundRect(w-barWidth,y+gap,w+rounding,y+span-gap,rounding,rounding,paint)
+        rotation.setRotate(signal.colors.angle(),w*.5f,h*.5f)
+        shader.setLocalMatrix(rotation)
+        paint.shader=shader
+        // Bright solid outer rail for HDMI sampling; a softer inner liquid
+        // contour adds depth without tinting the artwork or the black center.
+        val light=maxOf(.18f+.82f*signal.activity,signal.chromaPulse*.96f)
+        rim(wide,w,h,1f)
+        paint.alpha=(light*142).toInt().coerceIn(0,255)
+        c.drawPath(wide,paint)
+        rim(core,w,h,.69f)
+        paint.alpha=(light*255).toInt().coerceIn(0,255)
+        c.drawPath(core,paint)
+        val flash=beatGradient
+        if(flash!=null && signal.chromaPulse>.001f){
+            paint.shader=flash
+            paint.alpha=(light*signal.chromaPulse*255).toInt().coerceIn(0,255)
+            c.drawPath(wide,paint)
         }
+        paint.alpha=255; paint.shader=null
     }
 }
 

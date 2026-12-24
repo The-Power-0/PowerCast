@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -17,6 +18,10 @@ import android.widget.LinearLayout
 import android.widget.EditText
 import android.widget.Toast
 import android.text.InputType
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.TypedValue
 import android.widget.ProgressBar
 import android.widget.TextView
 import java.util.Locale
@@ -84,6 +89,23 @@ class NowPlayingDisplay(private val activity: Activity) {
     private val originalPadding = intArrayOf(content.paddingStart, content.paddingTop, content.paddingEnd, content.paddingBottom)
     private val originalDetailsMargin = (details.layoutParams as LinearLayout.LayoutParams).marginStart
     private var partyLayout = false
+    // Party-specific styling is restored exactly when switching visualizers.
+    private val textViews = arrayOf(title,artist,album)
+    private val originalFonts = textViews.map { it.typeface }
+    private val originalLetterSpacing = textViews.map { it.letterSpacing }
+    private val originalFontPadding = textViews.map { it.includeFontPadding }
+    private val originalBreakStrategy = textViews.map { it.breakStrategy }
+    private val originalHyphenation = textViews.map { it.hyphenationFrequency }
+    private val originalTopMargins = textViews.map { (it.layoutParams as LinearLayout.LayoutParams).topMargin }
+    private val originalCoverBackground = coverFrame.background
+    private val originalCoverClip = coverFrame.clipToOutline
+    private val showcaseCoverShape = GradientDrawable().apply { setColor(Color.BLACK) }
+    private val showcaseTitleFont = Typeface.create(Typeface.create("sans-serif",Typeface.NORMAL), 650, false)
+    private val showcaseArtistFont = Typeface.create(Typeface.create("sans-serif",Typeface.NORMAL), 450, false)
+    private val showcaseAlbumFont = Typeface.create("sans-serif",Typeface.NORMAL)
+    private var partyWidth = -1
+    private var partyHeight = -1
+    private var partyText = ""
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density + .5f).toInt()
 
 
@@ -108,20 +130,62 @@ class NowPlayingDisplay(private val activity: Activity) {
     }
 
     private fun resizeCover(w: Int = body.width, h: Int = body.height) {
+        if (w<=0 || h<=0) return
         val heightPercent = when (mode) { Mode.NIGHT -> 52; Mode.VINYL -> 95; else -> 87 }
         val widthPercent = when (mode) { Mode.NIGHT -> 23; Mode.VINYL -> 45; else -> 37 }
         val size = if (partyLayout) VisualizerGeometry.partyCover(w,h)
             else minOf(h*heightPercent/100,w*widthPercent/100)
         if (size > 0 && (coverFrame.layoutParams.width != size || coverFrame.layoutParams.height != size))
             coverFrame.layoutParams = coverFrame.layoutParams.apply { width=size; height=size }
+        if (!partyLayout) return
+        val song=title.text.toString()
+        if (w==partyWidth && h==partyHeight && song==partyText) return
+        partyWidth=w; partyHeight=h; partyText=song
+        val gap=VisualizerGeometry.partyGap(w)
+        val lp=details.layoutParams as LinearLayout.LayoutParams
+        if(lp.marginStart!=gap){lp.marginStart=gap;details.layoutParams=lp}
+        // The showcase scales from physical display dimensions rather than
+        // a fixed dp size, keeping it balanced on 720p through 4K TVs.
+        showcaseCoverShape.cornerRadius=size*.025f
+        coverFrame.invalidateOutline()
+        val available=(w-size-gap).coerceAtLeast(1)
+        val desired=VisualizerGeometry.partyTitleSize(w,h)
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX,fitShowcaseTitle(song,available,desired,h))
+        artist.setTextSize(TypedValue.COMPLEX_UNIT_PX,VisualizerGeometry.partyArtistSize(w,h))
+        album.setTextSize(TypedValue.COMPLEX_UNIT_PX,VisualizerGeometry.partyAlbumSize(w,h))
+        for(i in 1..2) {
+            val textLp=textViews[i].layoutParams as LinearLayout.LayoutParams
+            val margin=(w*(if(i==1) .018f else .013f)).toInt()
+            if(textLp.topMargin!=margin){textLp.topMargin=margin;textViews[i].layoutParams=textLp}
+        }
+    }
+
+    /** Preflight long and CJK titles with the same font and break rules as the
+     * native TextView. Size only during metadata/layout changes, never per beat. */
+    private fun fitShowcaseTitle(song: String, available: Int, desired: Float, bodyHeight: Int): Float {
+        val paint=TextPaint(title.paint)
+        var px=desired.coerceAtLeast(1f)
+        val minimum=(desired*.56f).coerceAtLeast(1f)
+        // Use bounded iterations and a real line layout, not character count.
+        repeat(12) {
+            paint.textSize=px
+            val trial=StaticLayout.Builder.obtain(song,0,song.length,paint,available)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                .setIncludePad(false).build()
+            if ((trial.lineCount<=2 && trial.height<=bodyHeight*.37f) || px<=minimum) return px
+            px=(px*.91f).coerceAtLeast(minimum)
+        }
+        return px
     }
 
     private fun applyInsets() {
-        val t = if (partyLayout) VisualizerGeometry.partyRing(container.width,container.height) + dp(14) else 0
-        val start = if (partyLayout) t else originalPadding[0]
-        val top = if (partyLayout) t else originalPadding[1]
-        val end = if (partyLayout) t else originalPadding[2]
-        val bottom = if (partyLayout) t else originalPadding[3]
+        val horizontal=if(partyLayout)VisualizerGeometry.partyHorizontalInset(container.width,container.height) else 0
+        val vertical=if(partyLayout)VisualizerGeometry.partyVerticalInset(container.width,container.height) else 0
+        val start = if (partyLayout) horizontal else originalPadding[0]
+        val top = if (partyLayout) vertical else originalPadding[1]
+        val end = if (partyLayout) horizontal else originalPadding[2]
+        val bottom = if (partyLayout) vertical else originalPadding[3]
         if (content.paddingStart != start || content.paddingTop != top ||
             content.paddingEnd != end || content.paddingBottom != bottom)
             content.setPaddingRelative(start,top,end,bottom)
@@ -130,18 +194,32 @@ class NowPlayingDisplay(private val activity: Activity) {
     private fun setPartyLayout(party: Boolean) {
         if (partyLayout == party) return
         partyLayout = party
-        body.orientation = if (party) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        body.gravity = if (party) Gravity.CENTER else Gravity.CENTER_VERTICAL
-        val lp = details.layoutParams as LinearLayout.LayoutParams
-        lp.width = if (party) LinearLayout.LayoutParams.MATCH_PARENT else 0
-        lp.weight = if (party) 0f else 1f
-        lp.marginStart = if (party) 0 else originalDetailsMargin
-        lp.topMargin = if (party) dp(12) else 0
-        details.layoutParams = lp
-        details.gravity = if (party) Gravity.CENTER_HORIZONTAL else Gravity.START
-        for (view in arrayOf(title,artist,album)) view.gravity = if (party) Gravity.CENTER else Gravity.START
-        artist.maxLines = if (party) 1 else 2
-        album.maxLines = if (party) 1 else 2
+        partyWidth=-1; partyHeight=-1; partyText=""
+        body.orientation=LinearLayout.HORIZONTAL
+        body.gravity=Gravity.CENTER_VERTICAL
+        val lp=details.layoutParams as LinearLayout.LayoutParams
+        lp.width=0;lp.weight=1f
+        lp.marginStart=if(party)VisualizerGeometry.partyGap(body.width) else originalDetailsMargin
+        lp.topMargin=0
+        details.layoutParams=lp
+        details.gravity=Gravity.START
+        for(i in textViews.indices){
+            val view=textViews[i]
+            view.gravity=Gravity.START
+            view.typeface=if(party) when(i){0->showcaseTitleFont;1->showcaseArtistFont;else->showcaseAlbumFont} else originalFonts[i]
+            view.letterSpacing=if(party)when(i){0->-.035f;1->-.015f;else->-.005f}else originalLetterSpacing[i]
+            view.includeFontPadding=if(party)false else originalFontPadding[i]
+            view.breakStrategy=if(party)Layout.BREAK_STRATEGY_BALANCED else originalBreakStrategy[i]
+            view.hyphenationFrequency=if(party)Layout.HYPHENATION_FREQUENCY_NONE else originalHyphenation[i]
+            val params=view.layoutParams as LinearLayout.LayoutParams
+            if(!party && params.topMargin!=originalTopMargins[i]){
+                params.topMargin=originalTopMargins[i];view.layoutParams=params
+            }
+        }
+        artist.maxLines=if(party)1 else 2
+        album.maxLines=2
+        coverFrame.background=if(party)showcaseCoverShape else originalCoverBackground
+        coverFrame.clipToOutline=if(party)true else originalCoverClip
         applyInsets()
         resizeCover()
     }
@@ -167,17 +245,17 @@ class NowPlayingDisplay(private val activity: Activity) {
         ambient.visibility = if (ambientMode) View.VISIBLE else View.GONE
         partyRing.visibility = if (party) View.VISIBLE else View.GONE
         spectrum.visibility = if (mode == Mode.SPECTRUM) View.VISIBLE else View.GONE
-        if (force || themeChanged) {
+        if (force || themeChanged || artChanged) {
             if (ambientMode) ambient.theme(state.color,state.accent,brightness,saturation)
-            if (party) partyRing.theme(state.color,state.accent,brightness,saturation)
+            if (party) partyRing.theme(state.partyHues,brightness,saturation)
             if (mode == Mode.SPECTRUM) spectrum.theme(state.color,state.accent,brightness,saturation)
         }
         if (vinylMode && (force || artChanged || themeChanged)) vinyl.artwork(state.artwork,state.accent)
         else if (!vinylMode && force) vinyl.artwork(null, VisualTheme.FALLBACK)
         if (force) {
             title.setTextColor(if (night) 0xffa8a8ad.toInt() else Color.WHITE)
-            artist.setTextColor(if (night) 0xff929299.toInt() else 0xfff5f5f5.toInt())
-            album.setTextColor(if (night) 0xff82828a.toInt() else 0xffeeeeee.toInt())
+            artist.setTextColor(when {night->0xff929299.toInt();party->0xffe0e0e6.toInt();else->0xfff5f5f5.toInt()})
+            album.setTextColor(when {night->0xff82828a.toInt();party->0xffa1a1ad.toInt();else->0xffeeeeee.toInt()})
             resizeCover()
         }
         // 0: spectrum, 1: RMS/bass, 2: activity, 3: timestamped Party beats.
@@ -248,11 +326,12 @@ class NowPlayingDisplay(private val activity: Activity) {
         val textChanged = previous == null || previous.title != value.title ||
             previous.artist != value.artist || previous.album != value.album
         if (textChanged || force) {
+            if (mode == Mode.PARTY) partyWidth=-1
             val song = value.title.ifBlank { "AirPlay audio" }
             title.text = song
             // Keep two lines even for unusually long titles; no ticker or marquee.
             title.textSize = when {
-                mode == Mode.PARTY -> if (song.length > 55) 21f else 27f
+                mode == Mode.PARTY -> 38f
                 mode == Mode.SPECTRUM && song.length > 50 -> 24f
                 mode == Mode.SPECTRUM -> 31f
                 song.length > 90 -> 25f
@@ -261,8 +340,8 @@ class NowPlayingDisplay(private val activity: Activity) {
                 else -> 38f
             }
             artist.text = value.artist
-            artist.textSize = when (mode) { Mode.PARTY -> 17f; Mode.SPECTRUM -> 19f; else -> 24f }
-            album.textSize = when (mode) { Mode.PARTY -> 14f; Mode.SPECTRUM -> 15f; else -> 18f }
+            artist.textSize = when (mode) { Mode.PARTY -> 24f; Mode.SPECTRUM -> 19f; else -> 24f }
+            album.textSize = when (mode) { Mode.PARTY -> 18f; Mode.SPECTRUM -> 15f; else -> 18f }
             artist.visibility = if (value.artist.isBlank()) View.GONE else View.VISIBLE
             album.text = value.album
             album.visibility = if (value.album.isBlank()) View.GONE else View.VISIBLE
@@ -273,6 +352,7 @@ class NowPlayingDisplay(private val activity: Activity) {
             }
         }
         updateMode(force || previous == null, themeChanged, artChanged)
+        if (partyLayout && textChanged) resizeCover()
         applied = value
         panel.removeCallbacks(tick)
         renderProgress()

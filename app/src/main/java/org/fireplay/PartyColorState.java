@@ -1,19 +1,26 @@
 package org.fireplay;
 
-/** A single coherent palette for the entire perimeter. A real onset changes
- * chroma immediately and holds it until the next onset, never on a timer. */
+/** Continuous palette rotation powered by PCM energy, with a short phase
+ * impulse from each timestamped attack. No idle animation or synthetic beats. */
 public final class PartyColorState {
-    private static final float[] PALETTE = {200f, 328f, 42f, 267f};
-    private int index;
-    public PartyColorState(float seed) { reset(seed); }
-    public void reset(float seed) {
-        float best=Float.MAX_VALUE;
-        for(int i=0;i<PALETTE.length;i++){
-            float d=Math.abs(PALETTE[i]-seed)%360f;
-            d=Math.min(d,360f-d);
-            if(d<best){best=d;index=i;}
-        }
+    private float angle, remaining;
+    private long beats;
+    public PartyColorState() { reset(); }
+    public void reset(){angle=remaining=0;beats=0;}
+    public float angle(){return angle;}
+    public long beats(){return beats;}
+    public void beat(){
+        // Immediate chromatic movement on onset, followed by a fast,
+        // smooth continuation rather than a long delayed color transition.
+        angle=PartyPalette.wrap(angle+35f);
+        remaining=Math.min(100f,remaining+45f);
+        beats++;
     }
-    public float hue(){return PALETTE[index];}
-    public void beat(){index=(index+1)%PALETTE.length;}
+    public void advance(float dt,float energy,boolean playing){
+        if(!playing){remaining=0;return;}
+        dt=Math.max(0,Math.min(.25f,dt));
+        float shift=remaining*(1f-(float)Math.exp(-dt/.065f));
+        remaining-=shift;
+        angle=PartyPalette.wrap(angle+shift+dt*85f*Math.max(0f,Math.min(1f,energy)));
+    }
 }

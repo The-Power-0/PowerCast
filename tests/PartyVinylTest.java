@@ -1,4 +1,6 @@
 import org.fireplay.PartyColorState;
+import org.fireplay.PartyPalette;
+import java.util.Arrays;
 import org.fireplay.VisualizerGeometry;
 
 public final class PartyVinylTest {
@@ -10,16 +12,42 @@ public final class PartyVinylTest {
         return Math.min(d,360-d);
     }
     public static void main(String[] args) {
-        PartyColorState color = new PartyColorState(347);
-        float initial=color.hue();
+        PartyColorState color=new PartyColorState();
+        check(color.angle()==0 && color.beats()==0,"reset");
+        color.advance(.016f,.5f,true);
+        check(color.angle()>0 && color.beats()==0,"flow is driven by energy without invented beats");
+        float initial=color.angle();
         color.beat();
-        float first=color.hue();
-        check(hueDistance(first,initial)>60,"large immediate hue change");
-        for(int i=0;i<20;i++) check(color.hue()==first,"no timer hue changes");
-        color.beat();
-        check(hueDistance(first,color.hue())>60,"second onset changes hue");
-        color.reset(25);
-        check(color.hue()==42,"curated artwork-adjacent palette");
+        check(color.beats()==1 && color.angle()>initial+34,"immediate angular movement");
+        initial=color.angle();color.advance(.055f,.5f,true);
+        check(color.angle()>initial+20,"fast smooth angular impulse");
+        initial=color.angle();color.advance(.25f,.5f,false);
+        check(color.angle()==initial,"silence stops rotation");
+        int[] pixels=new int[1000];
+        Arrays.fill(pixels,0,450,0xfff06090);
+        Arrays.fill(pixels,450,750,0xff497adc);
+        Arrays.fill(pixels,750,950,0xfffa9b30);
+        Arrays.fill(pixels,950,1000,0xffffffff);
+        float[] hues=PartyPalette.fromPixels(pixels);
+        check(hues.length>=3 && hues.length<=4,"meaningful artwork colors");
+        for(float wanted:new float[]{340f,220f,32f}){
+            boolean found=false;for(float h:hues)if(hueDistance(wanted,h)<15f)found=true;
+            check(found,"actual artwork hue retained: "+wanted);
+        }
+        check(PartyPalette.hueAt(hues,0)==PartyPalette.hueAt(hues,1),"seamless hue cycle");
+        for(int angle=0;angle<360;angle+=11){
+            float accent=PartyPalette.beatAccent(hues,angle,Float.NaN);
+            float top=PartyPalette.hueAt(hues,(270f-angle)/360f);
+            float bottom=PartyPalette.hueAt(hues,(90f-angle)/360f);
+            check(Math.min(hueDistance(accent,top),hueDistance(accent,bottom))>=44f,"strong contrast for both HDMI edges");
+        }
+        Arrays.fill(pixels,0xffa90000);
+        float[] mono=PartyPalette.fromPixels(pixels);
+        check(mono.length>=3,"coherent monochrome expansion");
+        boolean red=false;for(float h:mono)if(hueDistance(h,0)<1)red=true;
+        check(red,"monochrome artwork anchor kept");
+        Arrays.fill(pixels,0xffeeeeee);
+        check(PartyPalette.fromPixels(pixels).length>=3,"neutral artwork fallback");
 
         for (int[] dim : new int[][]{{1280,720},{1920,1080},{3840,2160},{720,1280},{4,4}}) {
             int w=dim[0], h=dim[1], t=VisualizerGeometry.partyRing(w,h);
@@ -48,6 +76,6 @@ public final class PartyVinylTest {
                 previous=(float)groove;
             }
         }
-        System.out.println("Party + Vinyl: PASS (immediate coherent hue steps, hold, center pixel mask, tonearm geometry)");
+        System.out.println("Party + Vinyl: PASS (artwork hue clusters, coherent flow, beat contrast, center pixel mask, tonearm geometry)");
     }
 }
