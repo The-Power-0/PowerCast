@@ -298,7 +298,9 @@ void enqueue(const void *samples, int frames) {
     }
     if (discarded) {
         drops.fetch_add(static_cast<uint32_t>(discarded));
-        powercast_visualizer_reset();
+        // Dropped queued PCM was never accepted by AAudio or the visualizer.
+        // Resetting here repeatedly starved the post-write FFT/animation.
+        // Real flush/reopen operations still reset the visualizer epoch.
     }
     wake.notify_one();
 }

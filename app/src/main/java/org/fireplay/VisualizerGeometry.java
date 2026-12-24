@@ -13,6 +13,12 @@ public final class VisualizerGeometry {
             0, t, t, height-t, width-t, t, width, height-t};
         System.arraycopy(values, 0, edges, 0, 16);
     }
+    public static float partyBeatDepth(float thickness,float pulse) {
+        return thickness*(.60f+.40f*Math.max(0f,Math.min(1f,pulse)));
+    }
+    public static float partySideWidth(float thickness,float level) {
+        return thickness*(.18f+.82f*Math.max(0f,Math.min(1f,level)));
+    }
     /** Stylus follows the actual groove while preserving fixed arm length. */
     public static void vinylStylus(float cx, float cy, float pivotX, float pivotY,
             float radius, float armLength, float progress, float[] tip) {

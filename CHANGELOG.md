@@ -1,5 +1,13 @@
 # PowerCast changelog
 
+## [0.9.8-beta] — 2026-12-24
+
+- Party: replace the solid outline with beat-reactive top and bottom hue/width bands and mirrored 12-band frequency equalizers along the sides. Keep all graphics inside the edge safe zone, with centered album artwork and metadata.
+- Switch Party to full PCM spectrum analysis; use relative bass/RMS onsets, quieter signal detection, strong hue contrast, and energy-paced fallback for sustained music.
+- Vinyl: use separate static deck, composited record image, and stationary tonearm/reflection layers. Rotate the record at display refresh up to 60 FPS with an independent monotonic 33⅓ RPM motor; existing frame-rate preference still applies to other modes.
+- Hold playback activity through short AAudio/worker scheduling gaps; preserve accepted PCM analysis history during unrelated pre-write FIFO overflows. Explicit flushes/reopens still clear history. Add visualization capture/delivery, RMS and target diagnostics.
+- Add quiet-signal, chromatic beat, equalizer, edge geometry, burst tolerance, display-clock and native overflow regression tests. Physical Fire TV/Govee verification remains pending.
+
 ## [0.9.7-beta] — 2026-12-22
 
 - Rebuild Party for HDMI ambient lighting: large saturated hue changes on detected bass onsets, energy-paced color progression between beats, short smooth transitions and a minimum dwell at stable brightness.

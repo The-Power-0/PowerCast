@@ -23,6 +23,8 @@ public final class VisualizerPacer {
         int target = requested == AUTO ? 30 : Math.max(15, Math.min(30, requested));
         return analysis == 2 ? Math.min(20, target) : target;
     }
+    /** Hold a short run of output writes across worker/AAudio scheduling gaps. */
+    public static long activityHoldMs(int analysis) { return analysis == 2 ? 650L : 450L; }
     public boolean frame(long nanos) {
         if (lastVsync != 0) {
             long gap = nanos - lastVsync;

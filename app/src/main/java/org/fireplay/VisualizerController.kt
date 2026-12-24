@@ -12,13 +12,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Audio analysis on a bounded worker; main-thread drawing is paced by display
  * vsync, not FFT completion. No queued frame backlog or idle render loop.
  */
-class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> Unit) {
+class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
 
     fun configure(enabled: Boolean, fps: Int, analysis: Int, autoSync: Boolean, offsetMs: Int, displayHz: Float) {
         if (!enabled) { stop(); return }
-        val rate = if (fps == 0) 0 else fps.coerceIn(15, 60)
+        // The composited Vinyl disc is inexpensive and always uses the display cap.
+        val rate = if (analysis == 2) 60 else if (fps == 0) 0 else fps.coerceIn(15, 60)
         val existing = session
         if (existing != null && existing.rate == rate && existing.analysis == analysis &&
             existing.autoSync == autoSync && existing.offsetMs == offsetMs && existing.displayHz == displayHz) return
@@ -28,6 +29,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
     }
 
     fun renderTarget(): Int? = session?.targetRate()
+
+    fun diagnostics(): String = session?.diagnostics() ?: "Inactive"
 
     fun stop() {
         val old = session ?: return
@@ -60,6 +63,11 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
         private var lastData = -1000L
         private var quietSince = -1L
         private var settled = false
+        @Volatile private var capturedCount = 0L
+        @Volatile private var deliveredCount = 0L
+        @Volatile private var latestRms = 0f
+        @Volatile private var recent = false
+        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis"
         private val frame = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!alive.get() || session !== this@Session) return
@@ -78,7 +86,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
                 // worker's output-delay history. Vsync controls cadence only.
                 val due = pacer.frame(frameTimeNanos)
                 effectiveRate = pacer.rate()
-                if (due || !keep) onFrame(display, fresh, SystemClock.elapsedRealtime())
+                if (due || !keep) onFrame(display, fresh, SystemClock.elapsedRealtime(), frameTimeNanos)
                 if (keep) choreographer.postFrameCallback(this)
                 else pacer.sleep()
             }
@@ -117,6 +125,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
                         val estimate = ((after and 0xffffffffL).toInt() - 1).coerceIn(0, 1000)
                         val delay = ((if (autoSync) estimate else 0) + offsetMs).coerceIn(0, 1000)
                         history.push(captured, start, delay)
+                        capturedCount++
                         settled = false
                         quietSince = -1L
                     } else {
@@ -128,8 +137,13 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long) -> U
                         settled = false
                     }
                 }
-                if (history.poll(start, work)) lastData = start
-                val fresh = start - lastData <= 150
+                if (history.poll(start, work)) {
+                    lastData = start; deliveredCount++; latestRms = work[VisualizerDynamics.BANDS]
+                }
+                // Bursty AAudio writes and delay-history jitter previously made
+                // activity flicker off between samples while music was playing.
+                val fresh = start - lastData <= VisualizerPacer.activityHoldMs(analysis)
+                recent = fresh
                 if (fresh) {
                     quietSince = -1L
                     settled = false

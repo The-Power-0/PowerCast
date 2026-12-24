@@ -1,5 +1,6 @@
 #include "audio_renderer_aaudio.h"
 #include "spatial_audio.h"
+#include "visualizer.h"
 #include "ALACDecoder.h"
 #include "aaudio/AAudio.h"
 #include <algorithm>
@@ -155,5 +156,21 @@ int main() {
     fireplay_audio_shutdown();
     fireplay_audio_set_spatial(pc_audio::STEREO,100);
     assert(opened.load()==closed.load());
-    std::cout<<"PowerCast simulated audio writer: PASS (lazy start, ordered short writes, timeout, disconnect/reopen, flush, teardown, AAC retry, spatial writer and flush)\n";
+    // Stress the post-write tap with pre-write FIFO overflow: queued
+    // discards cannot reset its epoch; real flushes must still reset it.
+    powercast_visualizer_enable(true);
+    fireplay_audio_init();
+    const auto before_burst=count();
+    for(int i=0;i<12;++i) push(90);
+    wait_for([&]{return count()>=before_burst+12*352;});
+    const auto epoch=powercast_visualizer_epoch();
+    for(int i=0;i<600;++i) push(90);
+    wait_for([]{return stat(3)>0;});
+    assert(powercast_visualizer_epoch()==epoch);
+    fireplay_audio_flush();
+    assert(powercast_visualizer_epoch()!=epoch);
+    fireplay_audio_shutdown();
+    powercast_visualizer_enable(false);
+    assert(opened.load()==closed.load());
+    std::cout<<"PowerCast simulated audio writer: PASS (lazy start, ordered short writes, timeout, disconnect/reopen, flush, teardown, AAC retry, spatial writer and flush, visualization epoch on overflow)\n";
 }

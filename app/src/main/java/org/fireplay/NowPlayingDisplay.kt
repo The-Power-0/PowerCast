@@ -60,12 +60,12 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var autoSync = prefs.getBoolean("visualizer_auto_sync", true)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
-    private val visualizer = VisualizerController { samples, receiving, time ->
-        dynamics.update(samples, receiving, time, intensity/100f)
+    private val visualizer = VisualizerController { samples, receiving, time, frameNanos ->
+        if (mode != Mode.VINYL && mode != Mode.PARTY) dynamics.update(samples, receiving, time, intensity/100f)
         when (mode) {
             Mode.ATMOSPHERE -> ambient.frame(dynamics)
-            Mode.PARTY -> partyRing.frame(dynamics, receiving, time, intensity/100f)
-            Mode.VINYL -> vinyl.frame(dynamics)
+            Mode.PARTY -> partyRing.frame(samples, receiving, time, intensity/100f)
+            Mode.VINYL -> vinyl.frame(receiving, frameNanos)
             Mode.SPECTRUM -> spectrum.frame(dynamics)
             else -> Unit
         }
@@ -151,7 +151,7 @@ class NowPlayingDisplay(private val activity: Activity) {
     private fun stopVisualizer() {
         visualizer.stop()
         dynamics.reset()
-        ambient.frame(dynamics); partyRing.reset(); spectrum.frame(dynamics); vinyl.frame(dynamics)
+        ambient.frame(dynamics); partyRing.reset(); spectrum.frame(dynamics); vinyl.resetMotion()
     }
 
     private fun updateMode(force: Boolean, themeChanged: Boolean, artChanged: Boolean) {
@@ -183,7 +183,8 @@ class NowPlayingDisplay(private val activity: Activity) {
         // 0: full spectrum, 1: RMS/bass only, 2: packet activity only (Vinyl).
         val analysis = when (mode) {
             Mode.VINYL -> 2
-            Mode.ATMOSPHERE, Mode.PARTY -> 1
+            Mode.ATMOSPHERE -> 1
+            Mode.PARTY -> 0 // real spectrum bands plus bass/RMS
             else -> 0
         }
         visualizer.configure(active && visible && mode.reactive, fps, analysis, autoSync, syncOffset,
@@ -386,9 +387,10 @@ class NowPlayingDisplay(private val activity: Activity) {
         if (state.video || !active || dialog?.isShowing == true) return
         val styles = arrayOf("Album gradient", "Soft artwork", "Solid color")
         val target = visualizer.renderTarget()?.let { " · target ${it} FPS" } ?: ""
+        val frameLabel = if (mode == Mode.VINYL) "Display refresh (up to 60 FPS)" else rateLabel(fps)
         val menu = arrayOf("Visualization · ${mode.label}", "Background · ${styles[style]}",
             "Brightness · ${brightness}%", "Saturation · ${saturation}%",
-            "Reactivity · ${intensity}%", "Visualizer frame rate · ${rateLabel(fps)}$target",
+            "Reactivity · ${intensity}%", "Visualizer frame rate · $frameLabel$target",
             "Minimal interface · ${if (minimal) "On" else "Off"}",
             "Transitions · ${if (transitions) "On" else "Off"}", "Reset display defaults",
             "Receiver settings", "Playback controls", "Audio & performance")
@@ -412,7 +414,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                         choose("Audio reactivity",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(intensity)) { intensity=levels[it] }
                     }
                     5 -> {
-                        choose("Visualizer frame rate",frameRates.map { rateLabel(it) }.toTypedArray(),
+                        choose(if (mode == Mode.VINYL) "Frame rate for other visualizers" else "Visualizer frame rate",frameRates.map { rateLabel(it) }.toTypedArray(),
                             frameRates.indexOf(fps)) { fps=frameRates[it] }
                     }
                     6 -> { minimal=!minimal; applySettings() }
@@ -585,6 +587,9 @@ Dropped PCM frames: ${s[3]}
 Short writes handled: ${s[4]}
 Decoder errors: ${s[9]}
 AAC input drops: ${s[10]}
+
+Visualizer (current session):
+${visualizer.diagnostics()}
 
 Current / last connection. XRuns can include pauses; this is not a measured HDMI or acoustic latency."""
         dialog = AlertDialog.Builder(activity).setTitle("Audio diagnostics")

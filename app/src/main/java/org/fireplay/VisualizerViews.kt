@@ -15,6 +15,8 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.util.AttributeSet
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -65,51 +67,69 @@ class AmbientVisualizerView(context: Context, attrs: AttributeSet?) : View(conte
     }
 }
 
-/** Party: an opaque black interior with four disjoint, pixel-aligned
- * saturated bands. Change actual hue, not alpha/brightness, for HDMI LEDs. */
+/** Party: horizontal beat strips and mirrored, 12-band side meters.
+ * Always confine the drawing to the edge safe zone used by the center layout. */
 class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private val paint = Paint()
-    private val edges = IntArray(16)
-    private val hsv = floatArrayOf(347f, 1f, .85f)
+    private val hsv = floatArrayOf(347f,1f,.85f)
     private val artHsv = FloatArray(3)
-    private val colors = PartyColorState(347f)
+    private val signal = PartySignal()
     private var seed = 347f
-
+    private var t = 0f
+    private var brightness = .75f
+    private var saturation = 1f
     fun theme(primary: Int, accent: Int, brightness: Int, saturation: Int) {
-        Color.colorToHSV(primary, artHsv)
-        if (artHsv[1] < .16f || artHsv[2] < .16f) Color.colorToHSV(accent, artHsv)
+        Color.colorToHSV(primary,artHsv)
+        if (artHsv[1] < .16f || artHsv[2] < .16f) Color.colorToHSV(accent,artHsv)
         val next = if (artHsv[1] < .16f || artHsv[2] < .16f) 347f else artHsv[0]
-        if (next != seed) {
-            seed = next
-            colors.reset(seed)
-            hsv[0] = colors.hue()
-        }
-        // Party always remains chromatic, even with a monochrome album.
-        hsv[1] = (.72f + .28f*saturation/100f).coerceIn(.72f,1f)
-        hsv[2] = (brightness/100f).coerceIn(0f,1f)
+        if (next != seed) { seed=next; signal.reset(seed) }
+        this.brightness = (brightness/100f).coerceIn(0f,1f)
+        this.saturation = (.72f+.28f*saturation/100f).coerceIn(.72f,1f)
         invalidate()
     }
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
-        VisualizerGeometry.partyEdges(w,h,edges)
+        t = VisualizerGeometry.partyRing(w,h).toFloat()
     }
-    fun reset() {
-        colors.reset(seed)
-        hsv[0] = colors.hue()
+    fun reset() { signal.reset(seed); invalidate() }
+    fun frame(samples: FloatArray, receiving: Boolean, time: Long, reactivity: Float) {
+        signal.update(samples,receiving,time,reactivity)
         invalidate()
     }
-    fun frame(d: VisualizerDynamics, receiving: Boolean, time: Long, reactivity: Float) {
-        val hue = colors.update(time, receiving && d.energy > .015f, d.beatSequence, d.energy, reactivity)
-        if (hue != hsv[0]) { hsv[0] = hue; invalidate() }
+    private fun color(hue: Float, level: Float): Int {
+        hsv[0] = (hue%360f+360f)%360f
+        hsv[1] = saturation
+        hsv[2] = (brightness*level).coerceIn(0f,1f)
+        return Color.HSVToColor(hsv)
     }
     override fun onDraw(c: Canvas) {
-        // Do not rely on Path EVEN_ODD holes or a transparent view over
-        // the artwork background: the entire interior is explicitly black.
         c.drawColor(Color.BLACK)
-        paint.color = Color.HSVToColor(hsv)
-        for (i in 0 until 16 step 4)
-            c.drawRect(edges[i].toFloat(),edges[i+1].toFloat(),
-                edges[i+2].toFloat(),edges[i+3].toFloat(),paint)
+        if (t <= 0f) return
+        val w=width.toFloat(); val h=height.toFloat()
+        val hue=signal.colors.hue()
+        // Strong hue change stays on the outermost HDMI pixels; the physical
+        // width also expands for the beat. No white flashes or center fill.
+        val depth=VisualizerGeometry.partyBeatDepth(t,signal.pulse)
+        val light=if (signal.audible) 1f else .30f
+        paint.color=color(hue,light)
+        c.drawRect(0f,0f,w,depth,paint)
+        paint.color=color(hue+125f,light)
+        c.drawRect(0f,h-depth,w,h,paint)
+        val span=(h-2*t)/PartySignal.SIDE_BANDS
+        for(i in 0 until PartySignal.SIDE_BANDS) {
+            // Bass at the bottom, treble at the top, with a gap between bars.
+            val level=signal.levels[i]
+            val y=h-t-(i+1)*span
+            val gap=span*.08f
+            val barWidth=VisualizerGeometry.partySideWidth(t,level)
+            // Hue is mapped to energy as well as thickness. Even sync boxes
+            // whose edge sampling ignores brightness can see the change.
+            val bandHue=hue+48f+i*17f+level*132f
+            paint.color=color(bandHue,if (signal.audible) .88f else .20f)
+            c.drawRect(0f,y+gap,barWidth,y+span-gap,paint)
+            paint.color=color(bandHue+125f,if (signal.audible) .88f else .20f)
+            c.drawRect(w-barWidth,y+gap,w,y+span-gap,paint)
+        }
     }
 }
 
@@ -177,28 +197,27 @@ class SpectrumVisualizerView(context: Context, attrs: AttributeSet?) : View(cont
     }
 }
 
-/** Record player: textured spinning LP and artwork label beneath fixed
- * reflections and a metal tonearm. Shaders and bitmap are rebuilt only
- * when dimensions/artwork change; every draw uses cached geometry. */
-class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
+/** Record player: separate static, spinning and tonearm layers. Only the
+ * record ImageView's compositor transform changes on the display clock. */
+class VinylVisualizerView(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val matrix = Matrix()
-    private val discBounds = RectF()
     private val deckBounds = RectF()
     private val arm = Path()
     private val glossRing = Path()
     private var disc: Bitmap? = null
-    private var shader: BitmapShader? = null
     private var bitmap: Bitmap? = null
     private var deckLight: LinearGradient? = null
     private var platter: RadialGradient? = null
     private var reflection: SweepGradient? = null
-    private var rotation = 0f
+    private val motor = VinylSpinClock()
     private var accent = 0xffbc2449.toInt()
     private var cx = 0f
     private var cy = 0f
     private var r = 0f
     private var scaleUnit = 0f
+    private var recordLeft = 0
+    private var recordTop = 0
+    private var recordSize = 1
     private var pivotX = 0f
     private var pivotY = 0f
     private var tipX = 0f
@@ -207,28 +226,58 @@ class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context
     private val stylus = FloatArray(2)
     private var progress = 0f
 
+    private val deckView = object : View(context) {
+        override fun onDraw(c: Canvas) { drawDeck(c) }
+    }
+    private val recordView = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.FIT_XY
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val overlayView = object : View(context) {
+        override fun onDraw(c: Canvas) { drawOverlay(c) }
+    }
+    init {
+        // Default Android hardware acceleration caches the static display lists.
+        addView(deckView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(recordView, LayoutParams(1,1))
+        addView(overlayView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
     fun artwork(value: Bitmap?, color: Int) {
-        if (bitmap !== value) {
-            bitmap = value
-            shader = value?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
-            updateLabelMatrix()
+        if (bitmap !== value || accent != color) {
+            bitmap = value; accent = color
+            rebuildRecord()
+            overlayView.invalidate()
         }
-        accent = color
-        invalidate()
+    }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec,heightMeasureSpec)
+        val physical=(minOf(measuredWidth,measuredHeight)*.78f).toInt().coerceAtLeast(1)
+        val exact=View.MeasureSpec.makeMeasureSpec(physical,View.MeasureSpec.EXACTLY)
+        recordView.measure(exact,exact)
+    }
+    override fun onLayout(changed: Boolean,left: Int,top: Int,right: Int,bottom: Int) {
+        super.onLayout(changed,left,top,right,bottom)
+        recordView.layout(recordLeft,recordTop,recordLeft+recordSize,recordTop+recordSize)
     }
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
         val size = minOf(w,h)
-        if (size <= 0) { disc = null; r = 0f; return }
+        if (size <= 0) { disc = null; recordView.setImageDrawable(null); r = 0f; return }
         scaleUnit = size.toFloat()
         cx = w/2f-size*.065f
         cy = h/2f+size*.015f
         r = size*.39f
         pivotX = w/2f+size*.381f
         pivotY = h/2f-size*.358f
-        discBounds.set(cx-r,cy-r,cx+r,cy+r)
         deckBounds.set(w/2f-size*.49f,h/2f-size*.475f,w/2f+size*.49f,h/2f+size*.475f)
-        val pixels = minOf((r*2).toInt().coerceAtLeast(1),720)
+        val physical = (size*.78f).toInt().coerceAtLeast(1)
+        recordSize=physical
+        recordLeft=(cx-physical/2f+.5f).toInt()
+        recordTop=(cy-physical/2f+.5f).toInt()
+        // Align stationary platter and reflections to the exact layer center.
+        cx=recordLeft+physical/2f; cy=recordTop+physical/2f
+        r=physical/2f
+        val pixels = minOf(physical,720)
         if (disc?.width != pixels) disc = makeDisc(pixels)
         deckLight = LinearGradient(deckBounds.left,deckBounds.top,deckBounds.right,deckBounds.bottom,
             intArrayOf(0xff31343c.toInt(),0xff17191f.toInt(),0xff0e1015.toInt()),
@@ -243,8 +292,9 @@ class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context
         glossRing.fillType = Path.FillType.EVEN_ODD
         glossRing.addCircle(cx,cy,r*.98f,Path.Direction.CW)
         glossRing.addCircle(cx,cy,r*.445f,Path.Direction.CW)
-        updateLabelMatrix()
+        rebuildRecord()
         updateArm()
+        deckView.invalidate(); overlayView.invalidate()
     }
     private fun makeDisc(size: Int): Bitmap {
         val texture = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
@@ -277,19 +327,35 @@ class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context
         }
         return texture
     }
-    private fun updateLabelMatrix() {
-        val art = bitmap ?: return
-        val artShader = shader ?: return
-        val label = r*.432f
-        if (label <= 0) return
-        val scale = maxOf(label*2/art.width,label*2/art.height)
-        matrix.setScale(scale,scale)
-        matrix.postTranslate(cx-art.width*scale*.5f,cy-art.height*scale*.5f)
-        artShader.setLocalMatrix(matrix)
+    private fun rebuildRecord() {
+        val texture = disc ?: return
+        val size = texture.width
+        val center = size/2f
+        val label = center*.432f
+        val image = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+        val c = Canvas(image)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        c.drawBitmap(texture,0f,0f,p)
+        p.color=0xff0c0d10.toInt(); c.drawCircle(center,center,center*.446f,p)
+        val art=bitmap
+        if (art != null) {
+            val artShader=BitmapShader(art,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
+            val scale=maxOf(label*2/art.width,label*2/art.height)
+            val matrix=Matrix()
+            matrix.setScale(scale,scale)
+            matrix.postTranslate(center-art.width*scale*.5f,center-art.height*scale*.5f)
+            artShader.setLocalMatrix(matrix)
+            p.shader=artShader; p.color=Color.WHITE
+        } else p.color=accent
+        c.drawCircle(center,center,label,p)
+        p.shader=null
+        p.color=0xff202229.toInt(); c.drawCircle(center,center,center*.033f,p)
+        p.color=0xffc0c3ca.toInt(); c.drawCircle(center,center,center*.019f,p)
+        recordView.setImageBitmap(image)
     }
     fun progress(value: Float) {
         val next = value.coerceIn(0f,1f)
-        if (next != progress) { progress = next; updateArm(); invalidate() }
+        if (next != progress) { progress = next; updateArm(); overlayView.invalidate() }
     }
     private fun updateArm() {
         if (r <= 0) return
@@ -306,12 +372,15 @@ class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context
         arm.quadTo(bendX,bendY,tipX,tipY)
         tipAngle = (kotlin.math.atan2(tipY-bendY,tipX-bendX)*57.29578f)
     }
-    fun frame(d: VisualizerDynamics) { rotation = d.rotation; invalidate() }
+    fun frame(receiving: Boolean, frameNanos: Long) {
+        val angle = motor.step(frameNanos, receiving)
+        if (recordView.rotation != angle) recordView.rotation=angle
+    }
+    fun resetMotion() { motor.reset(); recordView.rotation=0f }
     private fun solid(color: Int) {
         paint.shader=null; paint.style=Paint.Style.FILL; paint.color=color
     }
-    override fun onDraw(c: Canvas) {
-        super.onDraw(c)
+    private fun drawDeck(c: Canvas) {
         if (r<=0) return
         val u = scaleUnit
         val corner = u*.045f
@@ -324,18 +393,10 @@ class VinylVisualizerView(context: Context, attrs: AttributeSet?) : View(context
         c.drawRoundRect(deckBounds,corner,corner,paint)
         solid(Color.WHITE); paint.shader=platter
         c.drawCircle(cx,cy,r*1.075f,paint)
-        val save=c.save()
-        c.rotate(rotation,cx,cy)
-        solid(Color.WHITE)
-        val texture=disc
-        if (texture != null) c.drawBitmap(texture,null,discBounds,paint)
-        else { solid(0xff111217.toInt()); c.drawCircle(cx,cy,r,paint) }
-        solid(0xff0c0d10.toInt()); c.drawCircle(cx,cy,r*.446f,paint)
-        solid(if (shader != null) Color.WHITE else accent); paint.shader=shader
-        c.drawCircle(cx,cy,r*.432f,paint)
-        solid(0xff202229.toInt()); c.drawCircle(cx,cy,r*.033f,paint)
-        solid(0xffc0c3ca.toInt()); c.drawCircle(cx,cy,r*.019f,paint)
-        c.restoreToCount(save)
+    }
+    private fun drawOverlay(c: Canvas) {
+        if (r<=0) return
+        val u=scaleUnit
         solid(Color.WHITE); paint.shader=reflection
         c.drawPath(glossRing,paint)
 

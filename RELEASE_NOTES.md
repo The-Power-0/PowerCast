@@ -1,20 +1,20 @@
-# PowerCast 0.9.7 Beta — Party & Vinyl refinements
+# PowerCast 0.9.8 Beta — Beat bands & smooth Vinyl
 
-### Party: actual color changes for HDMI ambient lighting
-- Replace the rotating artwork gradient and brightness pulses with distinct saturated hue changes on bass onsets. Hue transitions are smooth (150 ms), with at least 360 ms between steps so colors are held for the HDMI lighting system to sample. Sustained music still advances color based on energy; silence holds the current color.
-- Four opaque, pixel-aligned edge strips, approximately 10% of the shorter screen dimension, with an explicitly black interior. Centered artwork and song information remain; settings open using Menu/Select.
-- Party uses the configured brightness without beat-driven brightness modulation, and maintains strong chroma independently of the source artwork.
+### Party
+- Top and bottom edge strips change to strongly contrasting hues on detected bass/RMS transients and expand with the beat.
+- Mirrored side equalizers use actual 24-band spectrum data grouped into 12 bands per side, bass at the bottom and treble at the top. Band energy changes both color and width.
+- All animated color stays within the outer 10% edge safe zone; album artwork and track metadata stay centered on black.
+- More sensitive relative onset detection for quiet tracks, with slower color movement during sustained music and no new hue steps during silence.
 
-### Vinyl: realistic record player
-- Larger turntable presentation with dark artwork-tinted backdrop, metallic platter, fine rotating groove texture, album-art label and stationary specular reflections.
-- A curved metal tonearm moves inward along the grooves as valid sender playback progress advances (including seeks); without progress, it stays near the outer groove.
-- Preserve smooth acceleration/coast to/from 33⅓ RPM, cached textures, adaptive up-to-60-FPS rendering and bounded activity-only analysis.
+### Vinyl
+- Rotate a cached record/album-art image as a separate composited layer, leaving the deck, platter, reflections and tonearm stationary. This avoids redrawing the entire turntable each frame.
+- Independent monotonic display-clock motor at 33⅓ RPM, consistent real-time rotation through skipped frames, smooth acceleration/coast. Always target display refresh up to 60 FPS for Vinyl; the saved rate still controls other modes.
+- Hold audio activity through short bursts/gaps, preventing repeated motor acceleration and deceleration while audio plays.
 
-### Compatibility and validation
-- VersionCode 907, Android API 28 minimum, universal ARMv7/ARM64 APK, existing package and signing identity. No changes to audio/spatial DSP, receiver or networking.
-- Host regressions cover hue timing and wrap, minimum dwell, silence, exact edge pixel coverage at 720p/1080p/4K and tonearm geometry, plus previous visualizer/audio and metadata tests. Official release CI builds and verifies the signed APK.
-- Actual TV layout, sustained FPS and Govee response still require physical testing. Start Party with brightness 100%, saturation 100–130%, reactivity 100% and the sync box in video synchronization mode.
+### Reliability and verification
+- Prevent pre-write FIFO drops from resetting the accepted-PCM visualizer history; real flushes and output recovery still reset it. No change to spatial DSP or playback queue behavior.
+- Audio & performance → Audio diagnostics includes visualizer capture/delivery counts, recent audio, RMS (zero for Vinyl activity-only mode) and frame target.
+- Host regression suite checks quiet audio, beat hue changes, independent bass/treble response, silence, safe edge dimensions, stable motor rate through skipped frames, and native visualization history across FIFO overflows.
+- VersionCode 908, Android API 28 minimum, universal ARMv7/ARM64 APK, same application ID and release signing key. Physical Fire TV presentation FPS and Govee response require hardware testing.
 
-Download the signed universal APK and verify using SHA256SUMS.
-
-Based on [FirePlay](https://github.com/jimnoneill/FirePlay) and upstream components; GPL-3.0.
+Download the signed universal APK and verify SHA256SUMS.
