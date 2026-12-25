@@ -7,7 +7,7 @@ public final class VisualizerPacer {
     private static final int[] LEVELS = {15, 24, 30, 45, 60};
     private final int maxRate, requested;
     private final long displayPeriod;
-    private int rate, samples, late, healthyWindows;
+    private int rate, playbackCap=60, samples, late, healthyWindows;
     private long next, lastVsync, windowStart;
     public VisualizerPacer(int requested, float displayHz) {
         float hz = Float.isFinite(displayHz) && displayHz >= 15 && displayHz <= 240 ? displayHz : 60;
@@ -16,7 +16,13 @@ public final class VisualizerPacer {
         this.requested = requested == AUTO ? AUTO : Math.max(15, Math.min(60, requested));
         rate = this.requested == AUTO ? maxRate : Math.min(maxRate, this.requested);
     }
-    public int rate() { return rate; }
+    public int rate() { return Math.min(rate, playbackCap); }
+    /** Audio protection overrides even a manually selected frame rate. */
+    public void setPlaybackCap(int cap) {
+        int old=rate();
+        playbackCap=Math.max(15,Math.min(60,cap));
+        if(rate()!=old)next=0;
+    }
     public static int analysisRate(int requested, int analysis) {
         // Even a 60 Hz animation only needs 30 spectral measurements per
         // second. Vinyl needs activity detection, not a spectrum.
@@ -41,7 +47,8 @@ public final class VisualizerPacer {
                         for (int level : LEVELS) if (level < rate) lower = Math.max(lower, level);
                         change(lower); healthyWindows = 0;
                     } else if (samples >= 15 && late * 20 <= samples) {
-                        if (++healthyWindows >= 5) {
+                        if (playbackCap < 60) healthyWindows=0;
+                        else if (++healthyWindows >= 5) {
                             int higher = maxRate;
                             for (int level : LEVELS) if (level > rate) { higher = Math.min(maxRate, level); break; }
                             change(higher); healthyWindows = 0;
@@ -52,7 +59,7 @@ public final class VisualizerPacer {
             }
         } else windowStart = nanos;
         lastVsync = nanos;
-        final long period = 1_000_000_000L / rate;
+        final long period = 1_000_000_000L / rate();
         // For fractional display cadence (24 or 45 on a 60 Hz TV), maintain
         // a deadline grid rather than round every frame to a vsync multiple.
         final long tolerance = 1_000_000L;

@@ -172,5 +172,39 @@ int main() {
     fireplay_audio_shutdown();
     powercast_visualizer_enable(false);
     assert(opened.load()==closed.load());
+    // Active Party worker, output stalls and short writes. Exercise the
+    // real post-write tap and compare every accepted sample byte for byte.
+    powercast_visualizer_enable(true,true,true);
+    fireplay_audio_init();
+    std::atomic<bool> analyze{true};
+    std::thread analyser([&]{
+        float levels[PC_VIS_VALUES];int64_t timing[2],details[4];
+        while(analyze.load()){
+            powercast_visualizer_pump();
+            powercast_visualizer_read(levels,PC_VIS_PARTY,timing);
+            for(int i=0;i<8&&powercast_visualizer_read_beat(timing,details);++i){}
+            std::this_thread::sleep_for(1ms);
+        }
+    });
+    const auto before_party=count();
+    short_once=1;zero_writes=2;
+    for(int i=0;i<400;i++){
+        push(static_cast<uint8_t>(1+i%199));
+        if(i%13==0)powercast_visualizer_reset();
+        std::this_thread::sleep_for(2ms);
+    }
+    wait_for([&]{return count()==before_party+400*352;});
+    analyze.store(false);analyser.join();
+    {
+        std::lock_guard<std::mutex> lock(capture_lock);
+        for(int i=0;i<400*352;++i){
+            int16_t value=static_cast<int16_t>(1+(i/352)%199);
+            assert(captured[2*before_party+2*i]==value&&captured[2*before_party+2*i+1]==-value);
+        }
+    }
+    assert(stat(3)==0&&stat(5)==0);
+    fireplay_audio_shutdown();powercast_visualizer_enable(false);
+    assert(opened.load()==closed.load());
+    std::cout<<"Party active writer: PASS (400 decoded packets, exact PCM, concurrent analysis and resets)\n";
     std::cout<<"PowerCast simulated audio writer: PASS (lazy start, ordered short writes, timeout, disconnect/reopen, flush, teardown, AAC retry, spatial writer and flush, visualization epoch on overflow)\n";
 }

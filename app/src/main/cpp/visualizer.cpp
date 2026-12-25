@@ -157,6 +157,11 @@ void powercast_visualizer_push(const void *pcm, int frames, int64_t accepted, in
 
 uint32_t powercast_visualizer_epoch() { return epoch.load(std::memory_order_acquire); }
 
+void powercast_visualizer_pump(){
+    if(enabled.load(std::memory_order_acquire)&&intelligent_enabled.load(std::memory_order_acquire))
+        pc_party_pump(epoch.load(std::memory_order_acquire));
+}
+
 uint32_t powercast_visualizer_overruns(){return pc_party_overruns();}
 
 bool powercast_visualizer_read_beat(int64_t *timing, int64_t *details) {

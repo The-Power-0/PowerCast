@@ -1,5 +1,14 @@
 # PowerCast changelog
 
+## [0.10.1-beta] — 2026-12-24
+
+### Playback stability hotfix
+- Respond to reported skips and eventual crashes in 0.10.0-beta: replace the PFFFT/classifier hot path with a portable fixed-storage stereo FFT and light aubio onset detection, at ~57 hops/sec instead of ~86.
+- Run Party analysis at background priority; one cooperative 3 ms / four-hop pump per tick. Event and spectrum reads cannot trigger extra analysis. Drop stale visualization data, never output PCM.
+- Audio-pressure protection caps Party rendering at 30/24/15 FPS on output faults, recovers slowly, and preserves the selected rate. Cache beat-color shaders instead of constructing native gradients on every beat.
+- Preserve the Hi-Fi Showcase, album colors, timestamped kick/snare/hat response, Govee hold and timing settings, and Legacy engine.
+- Add ten-minute simulated playback soak, backlog/epoch/concurrency tests, active audio-writer PCM equality checks and playback-cap tests. Physical Fire TV confirmation and crash log analysis remain pending.
+
 ## [0.10.0-beta] — 2026-12-24
 
 - Add native Party Intelligence (Hip-Hop Beta): pinned aubio-ledfx drum onset/kick classification and PFFFT full-rate stereo FFT, dedicated nonblocking PCM hop queue, adaptive display gain and evidence-based tempo confidence.

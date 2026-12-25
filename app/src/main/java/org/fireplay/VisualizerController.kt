@@ -41,7 +41,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
 
     private inner class Session(val rate: Int, val analysis: Int, val autoSync: Boolean,
                                 val offsetMs: Int, val displayHz: Float, val intelligent: Boolean) {
-        private val thread = HandlerThread("PowerCast-visualizer", if (analysis == 3) Process.THREAD_PRIORITY_DEFAULT else Process.THREAD_PRIORITY_BACKGROUND)
+        private val thread = HandlerThread("PowerCast-visualizer", Process.THREAD_PRIORITY_BACKGROUND)
         private lateinit var worker: Handler
         private val alive = AtomicBoolean(true)
         private val choreographer = Choreographer.getInstance()
@@ -56,6 +56,9 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private val timingPair = LongArray(2)
         private val beatPair = LongArray(6)
         private var nextAnalysis = 0L
+        private val playbackGuard = PlaybackGuard()
+        @Volatile private var playbackCap = 60
+        private var nextHealthCheck = 0L
         private var beatAt = -1L
         private var sharedBeat = -1L
         private var sharedNextBeat = -1L
@@ -81,7 +84,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         @Volatile private var deliveredCount = 0L
         @Volatile private var latestRms = 0f
         @Volatile private var recent = false
-        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis · PCM accents: $beatCount\nParty engine: ${if (intelligent) "Intelligence (Hip-Hop)" else "Legacy"} · BPM: $bpm · confidence: ${confidence/10}%\nAnalysis queue overruns: ${MainActivity.nativeVisualizerOverruns()}"
+        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis · PCM accents: $beatCount\nParty engine: ${if (intelligent) "Intelligence (Hip-Hop)" else "Legacy"} · BPM: $bpm · confidence: ${confidence/10}%\nAnalysis queue overruns: ${MainActivity.nativeVisualizerOverruns()} · Playback protection: ${if(playbackCap<60) "$playbackCap FPS cap" else "normal"}"
         private val frame = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!alive.get() || session !== this@Session) return
@@ -102,6 +105,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                     if (!keep) rendering = false
                 }
                 // uptimeMillis shares native CLOCK_MONOTONIC. Vsync controls cadence only.
+                pacer.setPlaybackCap(playbackCap)
                 val due = pacer.frame(frameTimeNanos)
                 effectiveRate = pacer.rate()
                 if (due || !keep) onFrame(display, fresh, now, frameTimeNanos, onset, minor)
@@ -135,16 +139,26 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 val generation = timing ushr 32
                 if (generation != epoch) {
                     epoch = generation
+                    if(nextHealthCheck==0L)nextHealthCheck=start+1500L
                     history.clear(); beatHistory.clear(); minorHistory.clear(); beatAt = -1L; minorAt = -1L; bpm = 0; confidence = 0; nextAnalysis = 0L
                     work.fill(0f)
                     lastData = -1000L
                     quietSince = -1L
                     settled = false
                 }
+                // Poll cumulative audio errors slowly; never trade continuous
+                // music for a particular rendering FPS. No calls on the UI.
+                if (analysis == 3 && start >= nextHealthCheck) {
+                    nextHealthCheck = start + 1000L
+                    val stats = MainActivity.nativeAudioStats()
+                    if (stats.size == 11) playbackCap = playbackGuard.observe(
+                        stats[0] == 2L && recent, stats[1], stats[3], stats[5])
+                }
                 // Party drains PCM beat events at 60Hz independently of its
                 // bounded FFT cadence. Upcoming deadlines are visible to vsync.
                 if (analysis == 3) {
-                    for (i in 0 until 32) {
+                    if (intelligent) MainActivity.nativeVisualizerPump()
+                    for (i in 0 until 8) {
                         if (!MainActivity.nativeVisualizerReadBeat(beatPair)) break
                         if ((MainActivity.nativeVisualizerTiming() ushr 32) == epoch) {
                             val kind=beatPair[2].toInt()

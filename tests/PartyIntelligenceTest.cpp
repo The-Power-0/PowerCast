@@ -67,6 +67,7 @@ Result run(int duration,int scenario,float gain=1.f,bool opposite=true,bool adva
         base+=n;
         const int64_t accepted=10000+base*1000LL/RATE;
         powercast_visualizer_push(packet.data(),n,accepted,accepted+200);
+        powercast_visualizer_pump();
         while(powercast_visualizer_read_beat(t,detail)){
             assert(t[1]-t[0]==200); assert(detail[1]>=0&&detail[1]<=1000);
             out.hits.push_back({int(t[0]-10000),int(detail[0])});out.bpm=int(detail[2]);out.confidence=int(detail[3]);
@@ -111,7 +112,7 @@ int main(){
     powercast_visualizer_reset();
     int64_t times[2],details[4];
     assert(!powercast_visualizer_read_beat(times,details));
-    for(int i=0;i<4;++i)powercast_visualizer_push(zero.data(),HOP,30000+i*12,30200+i*12);
+    for(int i=0;i<8;++i){powercast_visualizer_push(zero.data(),HOP,30000+i*12,30200+i*12);powercast_visualizer_pump();}
     float levels[PC_VIS_VALUES];assert(powercast_visualizer_read(levels,PC_VIS_PARTY,times));
     for(float v:levels)assert(v==0);
     powercast_visualizer_enable(false);

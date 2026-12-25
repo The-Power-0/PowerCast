@@ -12,8 +12,8 @@ android {
         applicationId = "com.power.powercast"
         minSdk = 28        // Fire OS 7 = Android 9
         targetSdk = 28     // targeting Fire OS 7 specifically for AFTGAZL
-        versionCode = 1000
-        versionName = "0.10.0-beta"
+        versionCode = 1001
+        versionName = "0.10.1-beta"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")

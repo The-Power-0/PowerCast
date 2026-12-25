@@ -5,15 +5,19 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <chrono>
 #include <mutex>
 #include "types.h"
 #include "fvec.h"
 #include "cvec.h"
 #include "onset/drums.h"
-#include "pffft.h"
+
 
 namespace {
-constexpr int Rate=44100, Hop=512, N=2048, Bins=N/2+1, Capacity=64;
+constexpr int Rate=44100, Hop=768, N=2048, Bins=N/2+1, Capacity=64;
+constexpr int MaxHopsPerPump=4, MaxBacklog=12, RetainBacklog=4;
+constexpr int QuietHops=Rate*175/100/Hop;
+constexpr int OnsetLookbackMs=(N/2-Hop/2)*1000/Rate;
 constexpr float Pi=3.14159265358979323846f;
 struct Packet { std::array<int16_t,Hop*2> pcm{}; uint32_t epoch=0,seq=0; int64_t accepted=0,presented=0; };
 // Only producer writes head/partial; only worker writes tail. Neither resets
@@ -59,13 +63,15 @@ struct Rhythm {
 // All state below is consumer-owned, protected from an old HandlerThread
 // briefly overlapping a new one. The audio writer never takes this mutex.
 class Engine {
-    PFFFT_Setup *fft=pffft_new_setup(N,PFFFT_COMPLEX);
     aubio_drums_t *drums=new_aubio_drums(N,Hop,Rate);
-    alignas(64) std::array<float,2*N> input{},output{},work{};
+    // Scalar radix-2 kernel, fixed storage and precomputed twiddles. No
+    // ABI-specific SIMD alignment requirements or per-window scratch allocation.
+    std::array<float,N> re{},im{};
+    std::array<float,N/2> cosine{},sine{};
+    std::array<unsigned,N> reversed{};
     std::array<float,N> left{},right{},win{};
     std::array<float,Bins> magnitude{},phase{};
-    std::array<float,Hop> dominant{};
-    std::array<float,8> drum{};
+    std::array<float,6> drum{};
     std::array<float,PC_VIS_VALUES> spectrum{};
     std::array<Event,64> events{};
     int ehead=0,ecount=0,cursor=0,filled=0,quiet=0;
@@ -74,7 +80,7 @@ class Engine {
     float loud=-27.f,bassBase=0,bodyBase=0,rattleBase=0,hatBase=0;
     Rhythm rhythm;
     struct Pending { int64_t a=0,p=0; int kind=0;float strength=0; };
-    std::array<Pending,3> pending{};int ppos=0;
+    std::array<Pending,2> pending{};int ppos=0;
     void emit(Event event){
         if(ecount==int(events.size())){ehead=(ehead+1)%events.size();--ecount;}
         events[(ehead+ecount)%events.size()]=event;++ecount;
@@ -93,17 +99,24 @@ class Engine {
         }
         filled=std::min(N,filled+Hop);
         float hopRms=std::sqrt((ls+rs)/(2*Hop));
-        // Retain dominant-channel waveform for the classifier; FFT always
-        // preserves stereo power, including matrix-encoded anti-phase sound.
-        for(int i=0;i<Hop;i++)dominant[i]=p.pcm[2*i+(rs>ls)]/32768.f;
-        if(filled<N||!fft||!drums)return;
-        for(int i=0;i<N;++i){int at=(cursor+i)&(N-1);input[2*i]=left[at]*win[i];input[2*i+1]=right[at]*win[i];}
-        pffft_transform_ordered(fft,input.data(),output.data(),work.data(),PFFFT_FORWARD);
+        if(filled<N)return;
+        // Pack stereo into a complex FFT so opposite-phase audio still has
+        // its true power. Use the same portable butterfly math as Legacy.
+        for(int i=0;i<N;++i){
+            const int at=(cursor+i)&(N-1),j=reversed[i];
+            re[j]=left[at]*win[i]; im[j]=right[at]*win[i];
+        }
+        for(int len=2;len<=N;len<<=1){
+            const int half=len/2,stride=N/len;
+            for(int i=0;i<N;i+=len)for(int j=0;j<half;++j){
+                int k=j*stride,a=i+j,b=a+half;
+                float tr=re[b]*cosine[k]-im[b]*sine[k],ti=re[b]*sine[k]+im[b]*cosine[k];
+                re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;
+            }
+        }
         for(int k=0;k<Bins;++k){
-            int j=(N-k)&(N-1);
-            float power=(output[2*k]*output[2*k]+output[2*k+1]*output[2*k+1]+output[2*j]*output[2*j]+output[2*j+1]*output[2*j+1])*.5f;
-            // Average two channel magnitude powers. Use aubio's unscaled window magnitude convention.
-            magnitude[k]=std::sqrt(power*.5f);
+            const int j=(N-k)&(N-1);
+            magnitude[k]=std::sqrt((re[k]*re[k]+im[k]*im[k]+re[j]*re[j]+im[j]*im[j])*.25f);
         }
         const float norm=4.f/N;
         float sum=0,weighted=0;for(int i=0;i<N;++i){float pwr=left[i]*left[i]+right[i]*right[i];sum+=pwr;weighted+=pwr*win[(i+N-cursor)&(N-1)]*win[(i+N-cursor)&(N-1)];}
@@ -125,10 +138,10 @@ class Engine {
         float bass=0;for(int k=2;k<=7;++k)bass=std::max(bass,magnitude[k]*norm);
         spectrum[24]=rms;spectrum[25]=unit(bass);fresh=true;
         accepted=p.accepted-23;presented=p.presented>0?p.presented-23:0;
-        if(hopRms<.0002f){if(++quiet>=150){if(quiet==150){aubio_drums_reset(drums);pending={};rhythm={};bassBase=bodyBase=rattleBase=hatBase=0;}quiet=std::min(quiet,151);return;}}
+        if(hopRms<.0002f){if(++quiet>=QuietHops){if(quiet==QuietHops){if(drums)aubio_drums_reset(drums);pending={};rhythm={};bassBase=bodyBase=rattleBase=hatBase=0;}quiet=std::min(quiet,QuietHops+1);return;}}
         else quiet=0;
         // Causal, adaptive bass novelty (not periodic 808 level). Library
-        // supplies SuperFlux-style kick/snare/hat and delayed kick classification.
+        // supplies SuperFlux-style kick/snare/hat novelty.
         auto band=[&](int lo,int hi){
             float sum=0;for(int k=lo;k<=hi;k++){float v=magnitude[k]*norm;sum+=v*v;}return std::sqrt(sum);
         };
@@ -138,8 +151,11 @@ class Engine {
         auto follow=[](float &base,float value){base+=(value-base)*coef(value>base?.035f:.14f);};
         follow(bassBase,bass);follow(bodyBase,body);follow(rattleBase,rattle);follow(hatBase,hat);
         cvec_t grain{Bins,magnitude.data(),phase.data()};
-        fvec_t samples{Hop,dominant.data()},out{8,drum.data()};
-        aubio_drums_do_kick(drums,&grain,&samples,&out);
+        fvec_t out{6,drum.data()};
+        // Only the light spectral-flux detector; avoid the expensive
+        // classifier and its sample-rate biquads on TV SoCs. Physical
+        // novelty gates below also provide a detector if allocation fails.
+        if(drums)aubio_drums_do(drums,&grain,&out);
         auto hitStrength=[](float s){return s>0.f?unit(.30f+.28f*std::log2(std::max(1.f,s))):0.f;};
         const float k=hitStrength(drum[0]),s=hitStrength(drum[1]),h=hitStrength(drum[2]);
         // Spectral leakage and tiny numerical fluctuations are not drum hits.
@@ -156,13 +172,13 @@ class Engine {
         int kinds=((k>0||lowOK)?PC_KICK:0)|((s>0||snareOK)?PC_SNARE:0)|((h>0||hatOK)?PC_HAT:0);
         const int physical=(lowOK?PC_KICK:0)|(snareOK?PC_SNARE:0)|(hatOK?PC_HAT:0);
         float strength=std::max({k,s,h,physical?.5f:0.f});
-        Pending current{p.accepted-15,p.presented>0?p.presented-15:0,kinds,strength};
-        pending[ppos]=current;ppos=(ppos+1)%3;
-        auto prior=pending[ppos];if(prior.a<=0||!prior.kind||(hopRms<.00015f&&quiet>=150))return;
+        Pending current{p.accepted-OnsetLookbackMs,p.presented>0?p.presented-OnsetLookbackMs:0,kinds,strength};
+        pending[ppos]=current;ppos=(ppos+1)%2;
+        auto prior=pending[ppos];if(prior.a<=0||!prior.kind||(hopRms<.00015f&&quiet>=QuietHops))return;
         int kind=prior.kind & physical;
         // Use the confirmation frame's energy (the trailing Hann window
-        // captures the attack more fully after two hops).
-        if((prior.kind&PC_KICK)&&lowOK&&(drum[7]>0||bassRise>std::max(.0006f,bass*.24f)))kind|=PC_KICK;
+        // captures the attack more fully after one hop).
+        if((prior.kind&PC_KICK)&&lowOK&&(bassRise>std::max(.0006f,bass*.20f)))kind|=PC_KICK;
         else kind&=~PC_KICK;
         if(prior.a-lastKick<100)kind&=~PC_KICK;
         if(prior.a-lastSnare<105)kind&=~PC_SNARE;
@@ -183,16 +199,26 @@ class Engine {
         emit({prior.a,prior.p,kind,int(strength*1000),rhythm.bpm(),int(rhythm.confidence*1000)});
     }
 public:
-    Engine(){for(int i=0;i<N;++i)win[i]=.5f-.5f*std::cos(2*Pi*i/(N-1));}
-    ~Engine(){if(fft)pffft_destroy_setup(fft);if(drums)del_aubio_drums(drums);}
+    Engine(){
+        for(int i=0,j=0;i<N;++i){
+            win[i]=.5f-.5f*std::cos(2*Pi*i/(N-1));reversed[i]=j;
+            int bit=N>>1;for(;bit&&(j&bit);bit>>=1)j^=bit;j^=bit;
+        }
+        for(int i=0;i<N/2;++i){cosine[i]=std::cos(-2*Pi*i/N);sine[i]=std::sin(-2*Pi*i/N);}
+    }
+    ~Engine(){if(drums)del_aubio_drums(drums);}
     bool drain(uint32_t epoch){
         if(epoch!=powercast_visualizer_epoch())return false;
         if(epoch!=generation)resetState(epoch);
         uint32_t t=tail.load(std::memory_order_relaxed),h=head.load(std::memory_order_acquire);
         // Don't chase stale frames if the worker was suspended. Reset
         // envelope and rhythm on a gap instead of inventing catch-up beats.
-        if(h-t>32){overruns.fetch_add(h-t-16,std::memory_order_relaxed);t=h-16;tail.store(t,std::memory_order_release);resetState(epoch);}
-        int budget=32;
+        if(h-t>MaxBacklog){
+            overruns.fetch_add(h-t-RetainBacklog,std::memory_order_relaxed);
+            t=h-RetainBacklog;tail.store(t,std::memory_order_release);resetState(epoch);
+        }
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(3);
+        int budget=MaxHopsPerPump;
         while(t!=h && budget-->0){
             if(epoch!=powercast_visualizer_epoch())return false;
             Packet p=queue[t%Capacity];
@@ -201,17 +227,18 @@ public:
             if(p.epoch!=epoch)continue;
             if(haveSeq&&p.seq!=lastSeq+1)resetState(epoch);
             haveSeq=true;lastSeq=p.seq;process(p);
+            if(std::chrono::steady_clock::now()>=deadline)break;
         }
         return epoch==powercast_visualizer_epoch();
     }
-    bool read(float *values,int64_t *timing){
-        if(!fresh)return false;
+    bool read(float *values,int64_t *timing,uint32_t epoch){
+        if(epoch!=generation || !fresh)return false;
         std::copy(spectrum.begin(),spectrum.end(),values);fresh=false;
         if(timing){timing[0]=accepted;timing[1]=presented;}
         return true;
     }
-    bool event(int64_t *timing,int64_t *details){
-        if(!ecount)return false;
+    bool event(int64_t *timing,int64_t *details,uint32_t epoch){
+        if(epoch!=generation || !ecount)return false;
         Event e=events[ehead];ehead=(ehead+1)%events.size();--ecount;
         timing[0]=e.accepted;timing[1]=e.presented;
         if(details){details[0]=e.kind;details[1]=e.strength;details[2]=e.bpm;details[3]=e.confidence;}
@@ -240,6 +267,17 @@ void pc_party_push(const void *pcm,int frames,int64_t accepted,int64_t presented
         }
     }
 }
-bool pc_party_spectrum(float *values,int64_t *timing,uint32_t epoch){std::lock_guard<std::mutex> guard(worker);auto &e=engine();return e.drain(epoch)&&e.read(values,timing);}
-bool pc_party_event(int64_t *timing,int64_t *details,uint32_t epoch){std::lock_guard<std::mutex> guard(worker);auto &e=engine();return e.drain(epoch)&&e.event(timing,details);}
+// Exactly one bounded drain per controller tick. Repeated reads never trigger more FFTs.
+void pc_party_pump(uint32_t epoch){
+    std::unique_lock<std::mutex> guard(worker,std::try_to_lock);
+    if(guard.owns_lock())engine().drain(epoch);
+}
+bool pc_party_spectrum(float *values,int64_t *timing,uint32_t epoch){
+    std::unique_lock<std::mutex> guard(worker,std::try_to_lock);
+    return guard.owns_lock()&&epoch==powercast_visualizer_epoch()&&engine().read(values,timing,epoch);
+}
+bool pc_party_event(int64_t *timing,int64_t *details,uint32_t epoch){
+    std::unique_lock<std::mutex> guard(worker,std::try_to_lock);
+    return guard.owns_lock()&&epoch==powercast_visualizer_epoch()&&engine().event(timing,details,epoch);
+}
 uint32_t pc_party_overruns(){return overruns.load(std::memory_order_relaxed);}

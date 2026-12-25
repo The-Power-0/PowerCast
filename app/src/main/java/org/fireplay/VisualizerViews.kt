@@ -82,6 +82,7 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
     private var hues = PartyPalette.fromPixels(null)
     private var gradient: SweepGradient? = null
     private var beatGradient: LinearGradient? = null
+    private val accentShaders = arrayOfNulls<LinearGradient>(24)
     private var beatHue = Float.NaN
     private var t = 0f
     private var brightness = .75f
@@ -117,19 +118,23 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         }
         stops[stops.lastIndex]=stops[0]
         gradient=SweepGradient(width*.5f,height*.5f,stops,null)
+        // Cache by 15-degree hue steps. Changing colors during a drum roll
+        // only swaps a reference, not a stream of native gradient objects.
+        val positions=floatArrayOf(0f,.047f,.15f,.85f,.953f,1f)
+        for(i in accentShaders.indices){
+            hsv[0]=i*360f/accentShaders.size
+            val opaque=Color.HSVToColor(hsv)
+            val clear=opaque and 0x00ffffff
+            accentShaders[i]=LinearGradient(0f,0f,0f,height.toFloat(),
+                intArrayOf(opaque,opaque,clear,clear,opaque,opaque),positions,Shader.TileMode.CLAMP)
+        }
         rebuildBeatShader()
     }
 
     private fun rebuildBeatShader() {
         if(height<=0 || !beatHue.isFinite()){beatGradient=null;return}
-        hsv[0]=beatHue;hsv[1]=saturation;hsv[2]=brightness
-        val opaque=Color.HSVToColor(hsv)
-        val clear=opaque and 0x00ffffff
-        // Same accent on both horizontal edges, fading into the side
-        // spectrum instead of introducing unrelated rainbow sections.
-        beatGradient=LinearGradient(0f,0f,0f,height.toFloat(),
-            intArrayOf(opaque,opaque,clear,clear,opaque,opaque),
-            floatArrayOf(0f,.047f,.15f,.85f,.953f,1f),Shader.TileMode.CLAMP)
+        val index=((PartyPalette.wrap(beatHue)+7.5f)/15f).toInt()%accentShaders.size
+        beatGradient=accentShaders[index]
     }
 
     fun reset() { signal.reset();beatHue=Float.NaN;beatGradient=null;invalidate() }

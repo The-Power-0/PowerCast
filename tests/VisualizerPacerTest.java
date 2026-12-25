@@ -1,4 +1,5 @@
 import org.fireplay.VisualizerPacer;
+import org.fireplay.PlaybackGuard;
 import org.fireplay.VisualizerGeometry;
 
 public final class VisualizerPacerTest {
@@ -35,6 +36,20 @@ public final class VisualizerPacerTest {
             VisualizerPacer.analysisRate(0,1)==30 &&
             VisualizerPacer.analysisRate(60,2)==20 &&
             VisualizerPacer.analysisRate(15,0)==15,"independent FFT/activity rates");
+        PlaybackGuard guard=new PlaybackGuard();
+        check(guard.observe(true,10,20,0)==60,"baseline is not a fault");
+        check(guard.observe(true,11,20,0)==30,"xrun caps manual and auto rendering");
+        check(guard.observe(true,11,21,0)==24,"repeat audio pressure");
+        check(guard.observe(true,11,21,1)==15,"persistent pressure");
+        check(guard.observe(false,12,21,1)==15,"idle does not count as recovery");
+        check(guard.observe(true,0,0,0)==15,"counter reset is baseline");
+        for(int i=0;i<14;i++)check(guard.observe(true,0,0,0)==15,"no early recovery");
+        check(guard.observe(true,0,0,0)==24,"slow recovery");
+        VisualizerPacer manual=new VisualizerPacer(60,60);
+        manual.setPlaybackCap(24);
+        int capped=0;for(int i=0;i<600;i++)if(manual.frame(1_000_000_000L+i*1_000_000_000L/60))capped++;
+        check(capped==240,"manual 60 obeys audio priority");
+        manual.setPlaybackCap(60);check(manual.rate()==60,"manual preference retained");
         for(int[] dims:new int[][]{{1280,720},{1920,1080},{3840,2160}}) {
             int band=VisualizerGeometry.partyRing(dims[0],dims[1]);
             int insetX=VisualizerGeometry.partyHorizontalInset(dims[0],dims[1]);

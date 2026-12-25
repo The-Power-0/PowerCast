@@ -431,6 +431,9 @@ Java_org_fireplay_MainActivity_nativeVisualizerReadBeat(JNIEnv *env, jclass, jlo
     return JNI_TRUE;
 }
 
+JNIEXPORT void JNICALL
+Java_org_fireplay_MainActivity_nativeVisualizerPump(JNIEnv *, jclass) { powercast_visualizer_pump(); }
+
 JNIEXPORT jint JNICALL
 Java_org_fireplay_MainActivity_nativeVisualizerOverruns(JNIEnv *, jclass) {
     return static_cast<jint>(powercast_visualizer_overruns());
