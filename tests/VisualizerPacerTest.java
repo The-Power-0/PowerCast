@@ -45,6 +45,14 @@ public final class VisualizerPacerTest {
         check(guard.observe(true,0,0,0)==15,"counter reset is baseline");
         for(int i=0;i<14;i++)check(guard.observe(true,0,0,0)==15,"no early recovery");
         check(guard.observe(true,0,0,0)==24,"slow recovery");
+        PlaybackGuard stable = new PlaybackGuard(30);
+        check(stable.observe(true,0,0,0)==30,"stability baseline");
+        check(stable.observe(true,1,0,0)==24,"first fault reduces workload");
+        check(stable.observe(true,2,0,0)==15,"second fault reduces workload further");
+        for(int i=0;i<30;i++)stable.observe(true,2,0,0);
+        check(stable.cap()==30,"recovery respects stability ceiling");
+        VisualizerPacer safe=new VisualizerPacer(0,60,30);
+        check(safe.rate()==30,"auto respects ceiling");
         VisualizerPacer manual=new VisualizerPacer(60,60);
         manual.setPlaybackCap(24);
         int capped=0;for(int i=0;i<600;i++)if(manual.frame(1_000_000_000L+i*1_000_000_000L/60))capped++;
@@ -66,3 +74,4 @@ public final class VisualizerPacerTest {
         System.out.println("PowerCast visualizer pacing: PASS (15/24/30/45/60, display cap, adaptive down/up, idle wake, independent sampling, party geometry)");
     }
 }
+

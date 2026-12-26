@@ -16,6 +16,7 @@ using namespace std::chrono_literals;
 namespace {
 std::atomic<int> opened{0}, closed{0}, fail_open{0}, fail_write{0}, short_once{0}, zero_writes{0};
 std::mutex capture_lock;
+std::atomic<bool> paced{false};
 std::vector<int16_t> captured;
 int take(std::atomic<int>& counter) {
     int n=counter.load();
@@ -66,7 +67,8 @@ aaudio_result_t AAudioStream_write(AAudioStream *p,const void *src,int32_t frame
     }
     p->written+=frames;
     // Avoid an unrealistic busy loop, but no device sleep in the RTP caller.
-    std::this_thread::sleep_for(1ms);
+    if(paced.load()) std::this_thread::sleep_for(std::chrono::microseconds(frames*1000000LL/44100));
+    else std::this_thread::sleep_for(1ms);
     return frames;
 }
 
@@ -205,6 +207,51 @@ int main() {
     assert(stat(3)==0&&stat(5)==0);
     fireplay_audio_shutdown();powercast_visualizer_enable(false);
     assert(opened.load()==closed.load());
+    // Playback-first profile: actual prebuffer, bounded wait on short tails,
+    // and flush while prebuffering (no old-session audio resurrection).
+    fireplay_audio_set_profile(2);
+    fireplay_audio_init();
+    auto stableStart=count();
+    auto stableOpen=opened.load();
+    for(int i=0;i<20;++i)push(42);
+    std::this_thread::sleep_for(80ms);
+    assert(count()==stableStart && opened.load()==stableOpen);
+    for(int i=20;i<64;++i)push(42);
+    wait_for([&]{return count()==stableStart+64*352;});
+    assert(stat(7)==33075 && stat(3)==0);
+    fireplay_audio_flush();
+    for(int i=0;i<5;++i)push(43);
+    fireplay_audio_flush();
+    auto tailStart=count();
+    push(44);
+    std::this_thread::sleep_for(60ms);
+    assert(count()==tailStart);
+    wait_for([&]{return count()==tailStart+352;});
+    assert(stat(3)==0);
+    fireplay_audio_shutdown();
+    assert(opened.load()==closed.load());
+    // A real-time-paced sink with a 250ms producer scheduling outage.
+    // The prebuffer must absorb the gap without dropping/reordering PCM.
+    paced=true;
+    fireplay_audio_init();
+    auto jitterStart=count();
+    for(int i=0;i<70;++i)push(65);
+    wait_for([&]{return count()>jitterStart;});
+    std::this_thread::sleep_for(250ms);
+    assert(count()>jitterStart+8000 && stat(6)>0);
+    for(int i=0;i<45;++i)push(66);
+    wait_for([&]{return count()==jitterStart+115*352;});
+    {
+        std::lock_guard<std::mutex> lock(capture_lock);
+        for(int i=0;i<115*352;i++){
+            auto v=i<70*352?65:66;
+            assert(captured[2*(jitterStart+i)]==v && captured[2*(jitterStart+i)+1]==-v);
+        }
+    }
+    assert(stat(3)==0 && stat(5)==0);
+    fireplay_audio_shutdown();paced=false;
+    std::cout<<"Resilient prebuffer and 250ms scheduling gap: PASS (exact PCM)\n";
     std::cout<<"Party active writer: PASS (400 decoded packets, exact PCM, concurrent analysis and resets)\n";
     std::cout<<"PowerCast simulated audio writer: PASS (lazy start, ordered short writes, timeout, disconnect/reopen, flush, teardown, AAC retry, spatial writer and flush, visualization epoch on overflow)\n";
 }
+

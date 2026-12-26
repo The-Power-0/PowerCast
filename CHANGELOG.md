@@ -1,5 +1,14 @@
 # PowerCast changelog
 
+## [0.10.2-beta] — 2026-12-26
+
+### Playback-first stability
+- Upgrade existing installations to Resilient: 500 ms actual PCM prebuffer, 750 ms AAudio target (hardware permitting), two-second bounded queue, longer transient write tolerance and no automatic buffer shrink. Mirroring retains its existing timing policy.
+- Double RTP reorder capacity; drop malformed/allocation-failed packets rather than asserting; guard ALAC frame lengths, predictor bounds and relative bitstream limits before dangerous operations.
+- Upgrade Party to Legacy by default, preserve the Showcase and artwork palette, cap reactive visuals to 30 FPS with 24/15 FPS fault fallback. Intelligence remains optional.
+- Coalesce artwork payloads before main-thread dispatch and reduce decoded artwork size to 640 px.
+- Add real-time-paced writer jitter, startup/flush prebuffer and real ALAC bounds regression coverage. Fire TV soak testing and crash-log confirmation remain required.
+
 ## [0.10.1-beta] — 2026-12-24
 
 ### Playback stability hotfix
@@ -198,3 +207,4 @@ FairPlay license Apple doesn't grant to non-certified receivers.
 [0.1.2]: https://github.com/jimnoneill/FirePlay/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jimnoneill/FirePlay/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jimnoneill/FirePlay/releases/tag/v0.1.0
+

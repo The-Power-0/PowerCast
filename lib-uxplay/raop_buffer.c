@@ -33,7 +33,7 @@
 #include "utils.h"
 #include "byteutils.h"
 
-#define RAOP_BUFFER_LENGTH 32
+#define RAOP_BUFFER_LENGTH 64 // ~510 ms of ALAC packet reorder/retransmit headroom
 
 typedef struct {
     /* Data available */
@@ -93,6 +93,7 @@ raop_buffer_init(logger_t *logger,
 void
 raop_buffer_destroy(raop_buffer_t *raop_buffer)
 {
+    if (!raop_buffer) return;
     for (int i = 0; i < RAOP_BUFFER_LENGTH; i++) {
         raop_buffer_entry_t *entry = &raop_buffer->entries[i];
         if (entry->payload_data != NULL) {
@@ -206,12 +207,20 @@ raop_buffer_enqueue(raop_buffer_t *raop_buffer, unsigned char *data, unsigned sh
     /* Update the raop_buffer entry header */
     entry->seqnum = seqnum;
     entry->rtp_timestamp = byteutils_get_int_be(data, 4);
-    entry->filled = 1;
-
+    // Allocation pressure or a malformed packet is a drop, not a SIGSEGV.
+    free(entry->payload_data);
     entry->payload_data = malloc(payload_size);
+    entry->filled = 0;
+    entry->payload_size = 0;
+    if (!entry->payload_data) return -1;
     int decrypt_ret = raop_buffer_decrypt(raop_buffer, data, entry->payload_data, payload_size, &entry->payload_size);
-    assert(decrypt_ret >= 0);
-    assert((int) entry->payload_size <= payload_size);
+    if (decrypt_ret < 0 || (int)entry->payload_size > payload_size) {
+        free(entry->payload_data);
+        entry->payload_data = NULL;
+        entry->payload_size = 0;
+        return -1;
+    }
+    entry->filled = 1;
 
     /* Update the raop_buffer seqnums */
     if (raop_buffer->is_empty) {
@@ -306,3 +315,4 @@ void raop_buffer_flush(raop_buffer_t *raop_buffer, int next_seq) {
         raop_buffer->last_seqnum = next_seq - 1;
     }
 }
+

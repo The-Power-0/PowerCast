@@ -9,9 +9,10 @@ public final class VisualizerPacer {
     private final long displayPeriod;
     private int rate, playbackCap=60, samples, late, healthyWindows;
     private long next, lastVsync, windowStart;
-    public VisualizerPacer(int requested, float displayHz) {
+    public VisualizerPacer(int requested, float displayHz) { this(requested, displayHz, 60); }
+    public VisualizerPacer(int requested, float displayHz, int ceiling) {
         float hz = Float.isFinite(displayHz) && displayHz >= 15 && displayHz <= 240 ? displayHz : 60;
-        maxRate = Math.max(15, Math.min(60, Math.round(hz)));
+        maxRate = Math.max(15, Math.min(Math.max(15, Math.min(60, ceiling)), Math.round(hz)));
         displayPeriod = (long)(1_000_000_000.0 / hz);
         this.requested = requested == AUTO ? AUTO : Math.max(15, Math.min(60, requested));
         rate = this.requested == AUTO ? maxRate : Math.min(maxRate, this.requested);
@@ -47,7 +48,7 @@ public final class VisualizerPacer {
                         for (int level : LEVELS) if (level < rate) lower = Math.max(lower, level);
                         change(lower); healthyWindows = 0;
                     } else if (samples >= 15 && late * 20 <= samples) {
-                        if (playbackCap < 60) healthyWindows=0;
+                        if (playbackCap < maxRate) healthyWindows=0;
                         else if (++healthyWindows >= 5) {
                             int higher = maxRate;
                             for (int level : LEVELS) if (level > rate) { higher = Math.min(maxRate, level); break; }
@@ -76,3 +77,4 @@ public final class VisualizerPacer {
         samples = late = healthyWindows = 0;
     }
 }
+

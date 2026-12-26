@@ -4,7 +4,10 @@ package org.fireplay;
  * important than a requested display rate. Counters are cumulative within an
  * audio connection; idle/restart samples only establish a fresh baseline. */
 public final class PlaybackGuard {
-    private int cap=60, healthy=0;
+    private int cap, healthy=0;
+    private final int ceiling;
+    public PlaybackGuard(){this(60);}
+    public PlaybackGuard(int max){ceiling=Math.max(15,Math.min(60,max));cap=ceiling;}
     private long xruns=-1, drops=-1, errors=-1;
     public int cap(){return cap;}
     public void rebase(){xruns=drops=errors=-1;healthy=0;}
@@ -18,10 +21,11 @@ public final class PlaybackGuard {
         if(pressure){
             healthy=0;
             cap=cap>30?30:cap>24?24:15;
-        }else if(cap<60 && ++healthy>=15){
-            cap=cap<24?24:cap<30?30:cap<45?45:60;
+        }else if(cap<ceiling && ++healthy>=15){
+            cap=Math.min(ceiling,cap<24?24:cap<30?30:cap<45?45:60);
             healthy=0;
         }
         return cap;
     }
 }
+

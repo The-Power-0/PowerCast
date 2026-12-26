@@ -14,6 +14,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <new>
+#include <system_error>
 #include <thread>
 #include <time.h>
 
@@ -28,8 +30,8 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr int kChannels = 2;
 constexpr int kAlacFrameSize = 352;
-constexpr int kChunk = 512;
-constexpr int kWriteTimeoutNs = 20 * 1000 * 1000;
+constexpr int kChunk = 1024;
+constexpr int kWriteTimeoutNs = 50 * 1000 * 1000;
 constexpr int kMaxEncodedBytes = 65536;
 
 // Codec/control lock is never acquired by the sink or AAC drain. The short
@@ -44,6 +46,7 @@ uint32_t generation = 1; // queue lock
 int kind = 0; // control lock: 2 ALAC / 8 AAC
 bool mirror = false; // queue lock
 Clock::time_point last_pcm{};
+Clock::time_point first_pcm{}; // queue lock: start of the current nonempty run
 ALACDecoder *alac = nullptr;
 // Retain the inherited oversized decoder scratch allowance, with fixed storage.
 alignas(16) std::array<uint8_t, kAlacFrameSize * kChannels * sizeof(int16_t) * 4> pcm{};
@@ -56,7 +59,7 @@ unsigned aac_failures = 0; // control lock
 Clock::time_point aac_retry{};
 
 std::atomic<int> spatial{spatial_config(STEREO, 100)};
-std::atomic<int> profile{BALANCED}, output_state{IDLE}, sink_buffer{0}, delay{-1}, queued{0};
+std::atomic<int> profile{RESILIENT}, output_state{IDLE}, sink_buffer{0}, delay{-1}, queued{0};
 std::atomic<uint32_t> xruns{0}, recoveries{0}, drops{0}, short_writes{0},
     output_errors{0}, decoder_errors{0}, input_drops{0};
 
@@ -174,7 +177,7 @@ struct Sink {
             if (increase > 0) {
                 target = grown_frames(buffer, burst, capacity);
                 last_growth = now;
-            } else if (now - last_growth >= 30s) {
+            } else if (profile.load() != RESILIENT && now - last_growth >= 60s) {
                 target = shrunk_frames(buffer, base, burst);
                 last_growth = now;
             }
@@ -197,6 +200,7 @@ void output_loop() {
     uint32_t seen = 0;
     unsigned failures = 0;
     auto retry_at = Clock::time_point{};
+    bool prebuffer = true;
     std::array<int16_t, kChunk * kChannels> block{};
     for (;;) {
         bool mode;
@@ -207,6 +211,7 @@ void output_loop() {
                 seen = generation;
                 matrix.reset();
                 failures = 0; retry_at = Clock::time_point{};
+                prebuffer = true;
                 lock.unlock();
                 sink.close();
                 output_state.store(IDLE);
@@ -215,8 +220,13 @@ void output_loop() {
             }
             if (!queue.size()) {
                 if (sink.stream) {
-                    // No artificial prebuffer or periodic wake when stopped.
-                    if (wake.wait_for(lock, 5s, [&]{ return stopping || generation != seen || queue.size(); }))
+                    // Normal packet cadence is not starvation. Only re-prime
+                    // after a sustained input gap; leave the sink alive to
+                    // drain any accepted samples and avoid needless restarts.
+                    if (wake.wait_for(lock, 250ms, [&]{ return stopping || generation != seen || queue.size(); }))
+                        continue;
+                    prebuffer = true;
+                    if (wake.wait_for(lock, 4750ms, [&]{ return stopping || generation != seen || queue.size(); }))
                         continue;
                     lock.unlock();
                     sink.close();
@@ -233,13 +243,23 @@ void output_loop() {
                 continue;
             }
             // Never play a stale backlog after a long outage or pause.
-            if (!sink.stream && Clock::now() - last_pcm > 750ms) {
+            if (!sink.stream && Clock::now() - last_pcm > 2000ms) {
                 discard_pending_locked();
                 output_state.store(IDLE);
                 powercast_visualizer_reset();
                 continue;
             }
             mode = mirror;
+            if (prebuffer) {
+                const int configured = profile.load();
+                const auto deadline = first_pcm + std::chrono::milliseconds(prebuffer_timeout_ms(configured));
+                const auto target = static_cast<size_t>(prebuffer_frames(configured, mode));
+                if (queue.size() < target && Clock::now() < deadline) {
+                    wake.wait_until(lock, deadline, [&]{ return stopping || generation != seen || queue.size() >= target; });
+                    continue;
+                }
+                prebuffer = false;
+            }
         }
         if (!sink.stream) {
             output_state.store(failures ? RECOVERING : OPENING);
@@ -295,6 +315,7 @@ void output_loop() {
                 drops.fetch_add(static_cast<uint32_t>(frames - progress.offset));
                 LOGW("Audio output stalled/disconnected (%d); reopening", result);
                 sink.close();
+                prebuffer = true;
                 powercast_visualizer_reset();
                 output_state.store(RECOVERING);
                 ++failures;
@@ -314,6 +335,7 @@ void enqueue(const void *samples, int frames) {
     {
         std::lock_guard<std::mutex> lock(queue_lock);
         if (stopping) return;
+        if (!queue.size()) first_pcm = Clock::now();
         discarded = queue.push(samples, static_cast<size_t>(frames));
         queued.store(static_cast<int>(queue.size()));
         last_pcm = Clock::now();
@@ -327,9 +349,11 @@ void enqueue(const void *samples, int frames) {
     wake.notify_one();
 }
 
-void start_writer() {
-    // Only called under control lock, when decoded audio is about to arrive.
-    if (!writer.joinable()) writer = std::thread(output_loop);
+bool start_writer() {
+    // Resource exhaustion must not escape across a C RTP callback.
+    if (writer.joinable()) return true;
+    try { writer = std::thread(output_loop); return true; }
+    catch (const std::system_error &) { output_errors.fetch_add(1); return false; }
 }
 
 void stop_aac() {
@@ -396,7 +420,8 @@ bool open_aac() {
     }
     aac_started = true;
     aac_run.store(true);
-    aac_drain = std::thread(drain_aac);
+    try { aac_drain = std::thread(drain_aac); }
+    catch (const std::system_error &) { stop_aac(); return false; }
     return true;
 }
 
@@ -479,18 +504,23 @@ void fireplay_audio_push_alac(const uint8_t *encoded, int length) {
     if (!active) return;
     switch_codec(2);
     if (!alac) {
-        alac = new ALACDecoder();
-        if (alac->Init((void *)kAlacCookie, sizeof(kAlacCookie)) != 0) {
+        alac = new (std::nothrow) ALACDecoder();
+        if (!alac || alac->Init((void *)kAlacCookie, sizeof(kAlacCookie)) != 0) {
             delete alac; alac = nullptr; decoder_errors.fetch_add(1); return;
         }
     }
+    // The legacy ALAC bitreader uses multi-byte lookahead. Keep a
+    // reusable zero-padded input, not a pointer into a short RTP allocation.
+    static std::array<uint8_t, kMaxEncodedBytes + 4096> encoded_scratch{};
+    std::memcpy(encoded_scratch.data(), encoded, static_cast<size_t>(length));
+    std::memset(encoded_scratch.data() + length, 0, 4096);
     BitBuffer bits;
-    BitBufferInit(&bits, const_cast<uint8_t *>(encoded), static_cast<uint32_t>(length));
+    BitBufferInit(&bits, encoded_scratch.data(), static_cast<uint32_t>(length));
     uint32_t frames = 0;
     if (alac->Decode(&bits, pcm.data(), kAlacFrameSize, kChannels, &frames) != 0 ||
         frames > kAlacFrameSize) { decoder_errors.fetch_add(1); return; }
     if (frames) {
-        start_writer();
+        if (!start_writer()) { input_drops.fetch_add(1); return; }
         enqueue(pcm.data(), static_cast<int>(frames));
     }
 }
@@ -513,7 +543,7 @@ void fireplay_audio_push_aac_eld(const uint8_t *encoded, int length) {
         aac_retry = Clock::now() + 250ms;
         aac_failures = 0;
     }
-    start_writer();
+    if (!start_writer()) { input_drops.fetch_add(1); return; }
     const ssize_t idx = AMediaCodec_dequeueInputBuffer(aac, 10000);
     if (idx < 0) {
         input_drops.fetch_add(1);
@@ -546,3 +576,4 @@ void fireplay_audio_stats(int64_t stats[PC_AUDIO_STATS]) {
     stats[6] = queued.load(); stats[7] = sink_buffer.load(); stats[8] = delay.load();
     stats[9] = decoder_errors.load(); stats[10] = input_drops.load();
 }
+

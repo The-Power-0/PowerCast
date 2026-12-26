@@ -50,7 +50,7 @@ public:
 
 namespace pc_audio {
 constexpr int RATE = 44100;
-constexpr int QUEUE_FRAMES = 32768; // 743 ms maximum backlog, not a prebuffer target.
+constexpr int QUEUE_FRAMES = 88200; // Bounded two-second PCM reservoir (353 KB).
 constexpr int MAX_DELAY_MS = 1000;
 enum Profile { BALANCED = 0, LOW_LATENCY = 1, RESILIENT = 2 };
 enum State { IDLE = 0, OPENING = 1, RUNNING = 2, RECOVERING = 3 };
@@ -58,16 +58,22 @@ enum State { IDLE = 0, OPENING = 1, RUNNING = 2, RECOVERING = 3 };
 inline int base_ms(int profile, bool mirror) {
     // Keep the inherited 250 ms target for AAC/mirroring A/V timing.
     if (mirror) return 250;
-    return profile == LOW_LATENCY ? 125 : profile == RESILIENT ? 350 : 250;
+    return profile == LOW_LATENCY ? 125 : profile == RESILIENT ? 750 : 350;
 }
+// Hold actual decoded PCM before starting the sink, independently of the
+// platform's claimed buffer capacity. Short finite bursts cannot get stuck.
+inline int prebuffer_frames(int profile, bool mirror) {
+    return mirror || profile == LOW_LATENCY ? 0 : RATE * (profile == RESILIENT ? 500 : 200) / 1000;
+}
+inline int prebuffer_timeout_ms(int profile) { return profile == RESILIENT ? 800 : 350; }
 inline int base_frames(int profile, bool mirror, int burst, int capacity) {
     if (capacity <= 0) return 0;
     return std::clamp(std::max(base_ms(profile, mirror) * RATE / 1000, 2 * std::max(1, burst)), 1, capacity);
 }
 inline int grown_frames(int current, int burst, int capacity) {
     if (capacity <= 0) return 0;
-    // At most 500ms, never beyond the actual platform capacity.
-    const int ceiling = std::min(capacity, RATE / 2);
+    // At most one second, never beyond the actual platform capacity.
+    const int ceiling = std::min(capacity, RATE);
     if (current >= ceiling) return current;
     return std::min(ceiling, current + std::max(2 * std::max(1, burst), RATE / 50));
 }
@@ -87,7 +93,7 @@ struct WriteProgress {
     enum Result { CONTINUE, COMPLETE, RECOVER };
     Result accept(int written) {
         if (written < 0 || written > total - offset) return RECOVER;
-        if (!written) return ++no_progress >= 5 ? RECOVER : CONTINUE;
+        if (!written) return ++no_progress >= 20 ? RECOVER : CONTINUE;
         offset += written;
         no_progress = 0;
         return offset == total ? COMPLETE : CONTINUE;
@@ -111,3 +117,4 @@ inline int timestamp_delay_ms(int64_t written, int64_t position,
     return delay_ms(written, position + elapsed * RATE / 1000000000LL);
 }
 }
+

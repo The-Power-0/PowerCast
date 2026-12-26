@@ -4,11 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import java.security.MessageDigest
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Process-wide receiver state; UI listeners and state changes run on main. */
 object NowPlaying {
@@ -26,13 +30,29 @@ object NowPlaying {
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
-        ArrayBlockingQueue<Runnable>(1), ThreadPoolExecutor.DiscardOldestPolicy())
+        ArrayBlockingQueue<Runnable>(1), ThreadFactory { task ->
+            Thread({
+                try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Exception) {}
+                task.run()
+            }, "PowerCast-artwork")
+        }, ThreadPoolExecutor.DiscardOldestPolicy())
     private var state = State()
     private var artworkVersion = 0L
     private var lastArtwork = -1L
     private var lastTrack = -1L
     private var lastProgress = -1L
     private var listener: ((State) -> Unit)? = null
+    // JNI artwork may arrive much faster than UI updates. Retain only the
+    // latest payload, not one 8 MB byte array per message on the main queue.
+    private val pendingArtwork = AtomicReference<ByteArray?>(null)
+    private val artworkPosted = AtomicBoolean(false)
+    private val artworkDispatch = object : Runnable {
+        override fun run() {
+            pendingArtwork.getAndSet(null)?.let { processArtwork(it) }
+            artworkPosted.set(false)
+            if (pendingArtwork.get() != null && artworkPosted.compareAndSet(false, true)) main.post(this)
+        }
+    }
 
     fun attach(callback: (State) -> Unit) { listener = callback; callback(state) }
     fun detach(callback: (State) -> Unit) { if (listener === callback) listener = null }
@@ -47,6 +67,7 @@ object NowPlaying {
         }
     } }
     fun disconnected() { main.post {
+        pendingArtwork.set(null)
         artworkVersion++; worker.queue.clear(); lastArtwork = -1; lastTrack = -1; lastProgress = -1
         emit(State(receiver = state.receiver, receiverStatus = state.receiverStatus))
     } }
@@ -88,8 +109,13 @@ object NowPlaying {
         }
     }
 
-    fun artwork(bytes: ByteArray) { main.post {
-        if (!state.connected || bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return@post
+    fun artwork(bytes: ByteArray) {
+        if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return
+        pendingArtwork.set(bytes)
+        if (artworkPosted.compareAndSet(false, true)) main.post(artworkDispatch)
+    }
+    private fun processArtwork(bytes: ByteArray) {
+        if (!state.connected) return
         lastArtwork = SystemClock.elapsedRealtime()
         val token = ++artworkVersion
         val previousDigest = state.artworkDigest
@@ -101,7 +127,7 @@ object NowPlaying {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@execute
                 var sample = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 960) sample *= 2
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 640) sample *= 2
                 val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
                     BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 })
                     ?: return@execute
@@ -122,7 +148,7 @@ object NowPlaying {
             } catch (_: Exception) { /* Invalid sender artwork is nonfatal. */ }
             catch (_: OutOfMemoryError) { /* Continue audio playback on memory-constrained TVs. */ }
         }
-    } }
+    }
 
     fun progress(start: Long, current: Long, end: Long, anchor: Long) { main.post {
         if (!state.connected || state.video) return@post
@@ -137,3 +163,4 @@ object NowPlaying {
             accent = 0xff080e24.toInt(), softArtwork = null, artworkDigest = null, partyHues = null))
     } }
 }
+

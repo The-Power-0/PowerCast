@@ -287,7 +287,9 @@ int32_t dyn_decomp( AGParamRecPtr params, BitBuffer * bitstream, int32_t * pc, i
 
 	in = bitstream->cur;
 	startPos = bitstream->bitIndex;
-	maxPos = bitstream->byteSize * 8;
+	// bitPos is relative to cur, not the beginning of this packet.
+    RequireAction( bitstream->cur < bitstream->end, return kALAC_ParamError; );
+    maxPos = (uint32_t)(bitstream->end - bitstream->cur) * 8;
 	bitPos = startPos;
 
     mb = params->mb0;
@@ -336,9 +338,10 @@ int32_t dyn_decomp( AGParamRecPtr params, BitBuffer * bitstream, int32_t * pc, i
             k = lead(mb) - BITOFF+((mb+MOFF)>>MDENSHIFT);
             mz = ((1<<k)-1) & wb_local;
 
+            RequireAction( bitPos < maxPos, status = kALAC_ParamError; goto Exit; );
             n = dyn_get(in, &bitPos, mz, k);
 
-            RequireAction(c+n <= numSamples, status = kALAC_ParamError; goto Exit; );
+            RequireAction(n <= (uint32_t)(numSamples - c), status = kALAC_ParamError; goto Exit; );
 
             for(j=0; j < n; j++)
             {
@@ -360,3 +363,4 @@ Exit:
 
     return status;
 }
+

@@ -5,12 +5,18 @@ import android.content.Context
 object AudioPreferences {
     private const val PREFS = "powercast_audio"
     val labels = arrayOf("Balanced", "Low latency", "Resilient")
-    fun profile(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getInt("profile", 0).coerceIn(0, labels.size - 1)
+    fun profile(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // One-time upgrade to playback-first defaults, including existing TVs.
+        if (!prefs.getBoolean("stability_defaults_v2", false)) {
+            prefs.edit().putInt("profile", 2).putBoolean("stability_defaults_v2", true).apply()
+        }
+        return prefs.getInt("profile", 2).coerceIn(0, labels.size - 1)
+    }
 
     fun setProfile(context: Context, profile: Int) {
         val choice = profile.coerceIn(0, labels.size - 1)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("profile", choice).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("profile", choice).putBoolean("stability_defaults_v2", true).apply()
         MainActivity.nativeSetAudioProfile(choice)
     }
     val spatialLabels = arrayOf("Original stereo", "Natural", "Music", "Concert", "Cinema")
@@ -32,3 +38,4 @@ object AudioPreferences {
         MainActivity.nativeSetSpatial(m, s)
     }
 }
+

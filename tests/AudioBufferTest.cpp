@@ -64,10 +64,10 @@ int main() {
     assert(w.accept(99)==WriteProgress::CONTINUE && w.offset==199);
     assert(w.accept(153)==WriteProgress::COMPLETE && w.offset==352);
     WriteProgress stalled(10);
-    for (int i=0; i<4; ++i) assert(stalled.accept(0)==WriteProgress::CONTINUE);
+    for (int i=0; i<19; ++i) assert(stalled.accept(0)==WriteProgress::CONTINUE);
     assert(stalled.accept(0)==WriteProgress::RECOVER);
     WriteProgress reset(10);
-    for (int i=0; i<4; ++i) assert(reset.accept(0)==WriteProgress::CONTINUE);
+    for (int i=0; i<19; ++i) assert(reset.accept(0)==WriteProgress::CONTINUE);
     assert(reset.accept(1)==WriteProgress::CONTINUE && reset.no_progress==0);
     assert(reset.accept(-899)==WriteProgress::RECOVER && reset.offset==1);
     WriteProgress invalid(5);
@@ -76,18 +76,23 @@ int main() {
            retry_ms(4)==2000 && retry_ms(5)==4000 && retry_ms(100)==4000);
 
     // Adaptive profiles are bounded by the device's actual capacity.
-    assert(base_frames(BALANCED,false,192,RATE)==11025);
+    assert(base_frames(BALANCED,false,192,RATE)==15435);
     assert(base_frames(LOW_LATENCY,false,192,RATE)==5512);
-    assert(base_frames(RESILIENT,false,192,RATE)==15435);
+    assert(base_frames(RESILIENT,false,192,RATE)==33075);
     assert(base_frames(RESILIENT,true,192,RATE)==11025);
     assert(base_frames(RESILIENT,false,192,2048)==2048);
     assert(base_frames(BALANCED,false,192,0)==0);
     assert(grown_frames(11025,192,RATE)==11907);
-    assert(grown_frames(21900,192,RATE)==22050);
+    assert(grown_frames(43900,192,RATE)==44100);
     assert(grown_frames(2000,192,2048)==2048);
     assert(shrunk_frames(11500,11025,192)==11308);
     assert(shrunk_frames(11100,11025,192)==11025);
 
+    assert(prebuffer_frames(RESILIENT,false)==22050);
+    assert(prebuffer_frames(BALANCED,false)==8820);
+    assert(prebuffer_frames(RESILIENT,true)==0);
+    assert(prebuffer_frames(LOW_LATENCY,false)==0);
+    assert(prebuffer_timeout_ms(RESILIENT)==800);
     // Timestamp/presentation estimate, including unavailable/invalid counters.
     assert(delay_ms(44100,33075)==250);
     assert(delay_ms(100,200)==0);
@@ -98,3 +103,4 @@ int main() {
     assert(timestamp_delay_ms(44100,0,2000000000LL,1000000000LL)==-1);
     std::cout << "PowerCast audio buffer/recovery: PASS (FIFO, overflow, randomized order, partial writes, retry, adaptation, timing)\n";
 }
+

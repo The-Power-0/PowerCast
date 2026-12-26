@@ -1,13 +1,12 @@
-# PowerCast 0.10.1 Beta — Playback Stability
+# PowerCast 0.10.2-beta — Playback-first stability
 
-Hotfix for periodic skips and eventual crashes reported with 0.10.0-beta. Playback is the priority; the approved Hi-Fi Showcase remains intact.
+Playback now takes priority over low latency and expensive visuals.
 
-- Lighter hip-hop analysis: portable fixed-storage stereo FFT (~57 hops/sec), aubio spectral flux and physical kick/snare/hat gates. Replaces the PFFFT / heavyweight kick-classifier hot path.
-- Background-priority worker with one bounded pump per tick, at most four hops and a cooperative 3 ms budget; result reads do not run more FFTs. Stale analysis drops are isolated from playback.
-- Audio playback protection automatically caps Party rendering at 30/24/15 FPS if XRuns, dropped PCM or output errors accumulate and gradually restores the desired frame rate during healthy playback.
-- Reuse a fixed bank of beat-color gradients. Preserve album colors, fluid perimeter, Govee pulses, sync trim and spatial audio.
-- Native regression tests include ten minutes of simulated playback, queue overload/reset, concurrent mode changes and exact accepted PCM with Party running. Signed universal ARMv7/ARM64 APK, versionCode 1001.
+- Resilient is automatically selected on upgrade: 500 ms PCM prebuffer, 750 ms AAudio target (device permitting), 2-second bounded reservoir. Short bursts still play after a bounded wait.
+- Longer tolerance for temporary sink stalls, adaptive growth without shrinking Resilient, and recovery after prolonged input gaps.
+- Double RTP retransmission/reorder capacity and reject malformed packets without process aborts. Harden the native ALAC decoder against invalid partial-frame sizes and input/predictor bounds.
+- Party uses the lighter Legacy analysis engine by default. Retains Hi-Fi Showcase, album colors, real PCM-driven lighting, sync trim, and optional Intelligence. All reactive rendering is capped at 30 FPS and reduced to 24/15 FPS under audio pressure.
+- Bound pending artwork and reduce bitmap decode size to 640 pixels.
+- Retain package identity, signing key, spatial settings and AAC/mirroring buffer policy.
 
-Start with Party Intelligence, Auto FPS, Balanced audio buffering and your existing Govee settings. If the problem persists, select Legacy in Settings → Audio & performance → Party engine and collect the Fire TV crash log and Audio diagnostics. The hotfix addresses plausible software causes; neither the specific device crash nor physical playback has yet been reproduced on hardware.
-
-Download the signed universal APK and verify SHA256SUMS.
+Validation: host native writer, simulated 250 ms producer stall with exact accepted PCM, 10 simulated minutes of Party analysis, decoder bounds tests with the actual vendored ALAC codec, flush and recovery regression coverage. Physical Fire TV validation and crash-log confirmation are still pending.

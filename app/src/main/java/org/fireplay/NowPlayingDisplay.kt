@@ -58,12 +58,18 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var transitions = prefs.getBoolean("transitions", true)
     private var mode = Mode.values().firstOrNull { it.name == prefs.getString("visualizer_mode", "CLASSIC") }
         ?: Mode.CLASSIC
-    private val frameRates = intArrayOf(0,15,24,30,45,60)
+    private val frameRates = intArrayOf(0,15,24,30)
     private var fps = prefs.getInt("visualizer_fps", 0).let { if (it in frameRates) it else 0 }
-    private fun rateLabel(rate: Int) = if (rate == 0) "Auto (up to 60 FPS)" else "$rate FPS"
+    private fun rateLabel(rate: Int) = if (rate == 0) "Auto (playback-first, up to 30 FPS)" else "$rate FPS"
     private var intensity = prefs.getInt("visualizer_intensity", 100).coerceIn(25,150)
     private var autoSync = prefs.getBoolean("visualizer_auto_sync", true)
-    private var intelligentParty = prefs.getBoolean("party_intelligence", true)
+    private var intelligentParty = if (prefs.getBoolean("stability_defaults_v2", false)) {
+        prefs.getBoolean("party_intelligence", false)
+    } else {
+        prefs.edit().putBoolean("party_intelligence", false)
+            .putBoolean("stability_defaults_v2", true).apply()
+        false
+    }
     private var goveeHold = prefs.getInt("party_govee_hold", 90).coerceIn(60,180)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
@@ -470,7 +476,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         if (state.video || !active || dialog?.isShowing == true) return
         val styles = arrayOf("Album gradient", "Soft artwork", "Solid color")
         val target = visualizer.renderTarget()?.let { " · target ${it} FPS" } ?: ""
-        val frameLabel = if (mode == Mode.VINYL) "Display refresh (up to 60 FPS)" else rateLabel(fps)
+        val frameLabel = rateLabel(fps)
         val menu = arrayOf("Visualization · ${mode.label}", "Background · ${styles[style]}",
             "Brightness · ${brightness}%", "Saturation · ${saturation}%",
             "Reactivity · ${intensity}%", "Visualizer frame rate · $frameLabel$target",
@@ -497,7 +503,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                         choose("Audio reactivity",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(intensity)) { intensity=levels[it] }
                     }
                     5 -> {
-                        choose(if (mode == Mode.VINYL) "Frame rate for other visualizers" else "Visualizer frame rate",frameRates.map { rateLabel(it) }.toTypedArray(),
+                        choose("Visualizer frame rate",frameRates.map { rateLabel(it) }.toTypedArray(),
                             frameRates.indexOf(fps)) { fps=frameRates[it] }
                     }
                     6 -> { minimal=!minimal; applySettings() }
@@ -505,7 +511,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                     8 -> {
                         stopVisualizer()
                         mode=Mode.CLASSIC; fps=0; intensity=100
-                        autoSync=true; syncOffset=0; intelligentParty=true; goveeHold=90
+                        autoSync=true; syncOffset=0; intelligentParty=false; goveeHold=90
                         style=0; brightness=75; saturation=100
                         minimal=false; transitions=true; applySettings()
                     }
@@ -588,8 +594,8 @@ class NowPlayingDisplay(private val activity: Activity) {
                 when (which) {
                     0 -> {
                         dialog = AlertDialog.Builder(activity).setTitle("Audio buffer profile")
-                            .setSingleChoiceItems(arrayOf("Balanced · 250 ms", "Low latency · 125 ms",
-                                "Resilient · 350 ms"), profile) { d, selected ->
+                            .setSingleChoiceItems(arrayOf("Balanced · 350 ms", "Low latency · 125 ms",
+                                "Resilient · 750 ms + 500 ms prebuffer"), profile) { d, selected ->
                                 AudioPreferences.setProfile(activity, selected)
                                 d.dismiss()
                                 Toast.makeText(activity, "Applies when audio output next opens", Toast.LENGTH_SHORT).show()
@@ -611,7 +617,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                     }
                     3 -> audioDiagnostics()
                     4 -> spatialSettings()
-                    5 -> choose("Party analysis engine",arrayOf("Intelligence · hip-hop tuned (beta)","Legacy · previous detector"),if(intelligentParty)0 else 1){
+                    5 -> choose("Party analysis engine",arrayOf("Intelligence · hip-hop tuned (beta)","Legacy · stability-first detector"),if(intelligentParty)0 else 1){
                         intelligentParty=it==0; stopVisualizer()
                     }
                     6 -> {
@@ -696,3 +702,4 @@ Current / last connection. XRuns can include pauses; this is not a measured HDMI
             }.setNegativeButton("Cancel", null).show()
     }
 }
+

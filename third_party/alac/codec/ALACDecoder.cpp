@@ -200,6 +200,8 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 	
 	RequireAction( (bits != nil) && (sampleBuffer != nil) && (outNumSamples != nil), return kALAC_ParamError; );
 	RequireAction( numChannels > 0, return kALAC_ParamError; );
+    const uint32_t outputCapacity = numSamples;
+    RequireAction( numSamples > 0 && numSamples <= mConfig.frameLength, return kALAC_ParamError; );
 
 	mActiveElements = 0;
 	channelIndex	= 0;
@@ -225,6 +227,7 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 			case ID_LFE:
 			{
 				// mono/LFE channel
+                RequireAction( channelIndex < numChannels, status = kALAC_ParamError; goto Exit; );
 				elementInstanceTag = BitBufferReadSmall( bits, 4 );
 				mActiveElements |= (1u << elementInstanceTag);
 
@@ -238,7 +241,7 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 				partialFrame = headerByte >> 3;
 				
 				bytesShifted = (headerByte >> 1) & 0x3u;
-				RequireAction( bytesShifted != 3, status = kALAC_ParamError; goto Exit; );
+				RequireAction( bytesShifted != 3 && bytesShifted * 8 < mConfig.bitDepth, status = kALAC_ParamError; goto Exit; );
 
 				shift = bytesShifted * 8;
 
@@ -252,12 +255,17 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 					numSamples  = BitBufferRead( bits, 16 ) << 16;
 					numSamples |= BitBufferRead( bits, 16 );
 				}
+                // Validate before any predictor or output buffer access.
+                RequireAction( numSamples > 0 && numSamples <= outputCapacity &&
+                    numSamples <= mConfig.frameLength && chanBits > 0 && chanBits <= 32,
+                    status = kALAC_ParamError; goto Exit; );
 
 				if ( escapeFlag == 0 )
 				{
 					// compressed frame, read rest of parameters
 					mixBits	= (uint8_t) BitBufferRead( bits, 8 );
 					mixRes	= (int8_t) BitBufferRead( bits, 8 );
+                    RequireAction( mixBits < 32, status = kALAC_ParamError; goto Exit; );
 					//Assert( (mixBits == 0) && (mixRes == 0) );		// no mixing for mono
 
 					headerByte	= (uint8_t) BitBufferRead( bits, 8 );
@@ -267,6 +275,7 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 					headerByte	= (uint8_t) BitBufferRead( bits, 8 );
 					pbFactorU	= headerByte >> 5;
 					numU		= headerByte & 0x1fu;
+                    RequireAction( numU == 31 || numU < numSamples, status = kALAC_ParamError; goto Exit; );
 
 					for ( i = 0; i < numU; i++ )
 						coefsU[i] = (int16_t) BitBufferRead( bits, 16 );
@@ -389,7 +398,7 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 				partialFrame = headerByte >> 3;
 				
 				bytesShifted = (headerByte >> 1) & 0x3u;
-				RequireAction( bytesShifted != 3, status = kALAC_ParamError; goto Exit; );
+				RequireAction( bytesShifted != 3 && bytesShifted * 8 < mConfig.bitDepth, status = kALAC_ParamError; goto Exit; );
 
 				shift = bytesShifted * 8;
 
@@ -403,12 +412,17 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 					numSamples  = BitBufferRead( bits, 16 ) << 16;
 					numSamples |= BitBufferRead( bits, 16 );
 				}
+                // Validate before any predictor or output buffer access.
+                RequireAction( numSamples > 0 && numSamples <= outputCapacity &&
+                    numSamples <= mConfig.frameLength && chanBits > 0 && chanBits <= 32,
+                    status = kALAC_ParamError; goto Exit; );
 
 				if ( escapeFlag == 0 )
 				{
 					// compressed frame, read rest of parameters
 					mixBits		= (uint8_t) BitBufferRead( bits, 8 );
 					mixRes		= (int8_t) BitBufferRead( bits, 8 );
+                    RequireAction( mixBits < 32, status = kALAC_ParamError; goto Exit; );
 
 					headerByte	= (uint8_t) BitBufferRead( bits, 8 );
 					modeU		= headerByte >> 4;
@@ -417,6 +431,7 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 					headerByte	= (uint8_t) BitBufferRead( bits, 8 );
 					pbFactorU	= headerByte >> 5;
 					numU		= headerByte & 0x1fu;
+                    RequireAction( numU == 31 || numU < numSamples, status = kALAC_ParamError; goto Exit; );
 					for ( i = 0; i < numU; i++ )
 						coefsU[i] = (int16_t) BitBufferRead( bits, 16 );
 
@@ -427,6 +442,7 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 					headerByte	= (uint8_t) BitBufferRead( bits, 8 );
 					pbFactorV	= headerByte >> 5;
 					numV		= headerByte & 0x1fu;
+                    RequireAction( numV == 31 || numV < numSamples, status = kALAC_ParamError; goto Exit; );
 					for ( i = 0; i < numV; i++ )
 						coefsV[i] = (int16_t) BitBufferRead( bits, 16 );
 
@@ -622,6 +638,7 @@ NoMoreChannels:
 	}
 
 Exit:
+    if (bits->cur > bits->end) return kALAC_ParamError;
 	return status;
 }
 
@@ -728,3 +745,4 @@ static void Zero32( int32_t * buffer, uint32_t numItems, uint32_t stride )
 			buffer[index] = 0;
 	}
 }
+

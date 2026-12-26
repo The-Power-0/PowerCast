@@ -44,3 +44,15 @@ vis=(app/src/main/cpp/visualizer.cpp app/src/main/cpp/party_intelligence.cpp)
 "${CXX:-g++}" -std=c++17 -O2 "${san[@]}" -Wall -Wextra -Werror -Iapp/src/main/cpp \
     tests/SpatialAudioTest.cpp -o "$out/spatial-audio-test"
 "$out/spatial-audio-test"
+
+
+# Exercise the real vendored codec, not just the deterministic Android stub.
+alac=third_party/alac/codec
+for f in ALACBitUtilities.c EndianPortable.c ag_dec.c dp_dec.c matrix_dec.c; do
+    "${CC:-cc}" -std=gnu11 -O2 "${san[@]}" -DTARGET_OS_GENERIC=1 -DTARGET_RT_LITTLE_ENDIAN=1 \
+        -I"$alac" -c "$alac/$f" -o "$out/${f%.c}.o"
+done
+"${CXX:-g++}" -std=c++17 -O2 "${san[@]}" -DTARGET_OS_GENERIC=1 -DTARGET_RT_LITTLE_ENDIAN=1 -I"$alac" \
+    "$alac/ALACDecoder.cpp" tests/AlacBoundsTest.cpp \
+    "$out/ALACBitUtilities.o" "$out/EndianPortable.o" "$out/ag_dec.o" "$out/dp_dec.o" "$out/matrix_dec.o" -o "$out/alac-bounds-test"
+"$out/alac-bounds-test"
