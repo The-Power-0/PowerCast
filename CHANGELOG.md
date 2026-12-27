@@ -1,5 +1,11 @@
 # PowerCast changelog
 
+## [0.12.0-beta] — 2026-12-27
+
+- Replace nested settings lists with a full-screen TV control center: persistent category rail, explicit D-pad focus, inline left/right settings, and direct access to all Party, Display, Audio, Receiver, Playback and Diagnostics options.
+- Add Hype stage lighting with PCM-driven top/bottom spectrum ladders, colored edge beams, a traveling real-accent contour, and a cached dark artwork-color wash; Social and Lounge keep their restrained presentation.
+- Preserve audio engine, settings storage, receiver behavior and playback-first frame limits. Extend profile tests for stage isolation and zero intensity. Physical UI/Govee and sustained rendering validation remain pending.
+
 ## [0.11.0-beta] — 2026-12-27
 
 - Add Party Engine hosting profiles: Lounge, Social, Hype, adaptive Auto; independent intensity, fixed/rotating perimeter looks and album palette toggle.

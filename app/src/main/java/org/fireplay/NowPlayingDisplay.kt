@@ -105,6 +105,8 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var background: Drawable? = null
     private var coverImage: Drawable? = null
     private var dialog: AlertDialog? = null
+    private var controlCenter: PowerCastSettings? = null
+    private var settingsSection = 0
     private var displayedProgress: PlaybackProgress? = null
     private var displayedPosition = 0L
     private var finishBackground: Runnable? = null
@@ -303,7 +305,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         stopVisualizer()
         panel.removeCallbacks(tick)
         finishAnimations()
-        dialog?.dismiss()
+        dialog?.dismiss(); controlCenter?.dismiss()
     }
 
     private fun finishAnimations() {
@@ -336,7 +338,7 @@ class NowPlayingDisplay(private val activity: Activity) {
             panel.visibility = View.GONE
             displayedProgress = null
             displayedPosition = 0
-            if (value.video) dialog?.dismiss()
+            if (value.video) { dialog?.dismiss(); controlCenter?.dismiss() }
             return
         }
         if (!active) return
@@ -492,132 +494,148 @@ class NowPlayingDisplay(private val activity: Activity) {
         }
     }
 
+    private fun choiceRow(title: String, description: String, options: () -> List<String>,
+                          selected: () -> Int, change: (Int) -> Unit): PowerCastSettings.Row =
+        PowerCastSettings.Row(title,description,
+            value={ val opts=options(); opts[selected().coerceIn(0,opts.lastIndex)] },
+            adjust={ direction ->
+                val opts=options()
+                val next=Math.floorMod(selected().coerceIn(0,opts.lastIndex)+direction,opts.size)
+                change(next)
+            })
+
+    private fun toggleRow(title: String, description: String, enabled: () -> Boolean,
+                          toggle: () -> Unit): PowerCastSettings.Row =
+        PowerCastSettings.Row(title,description,value={if(enabled())"On" else "Off"},adjust={toggle()})
+
+    private fun intRow(title: String, description: String, options: () -> IntArray, current: () -> Int,
+                       label: (Int)->String, change: (Int)->Unit): PowerCastSettings.Row =
+        choiceRow(title,description,{options().map(label)},
+            { val opts=options();opts.indices.minByOrNull { kotlin.math.abs(opts[it]-current()) } ?: 0 },
+            {change(options()[it])})
+
+    private fun changeMode(next: Mode) {
+        if(mode==next)return
+        stopVisualizer()
+        if(mode!=Mode.PARTY)lastNonParty=mode
+        mode=next
+        if(mode!=Mode.PARTY)lastNonParty=mode
+        applySettings()
+    }
+
+    private fun resetDisplay() {
+        dialog=AlertDialog.Builder(activity).setTitle("Reset display defaults?")
+            .setMessage("Restores visualization, party, and timing settings. Receiver and audio output preferences stay unchanged.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Reset") { _,_ ->
+                stopVisualizer()
+                mode=Mode.CLASSIC;lastNonParty=Mode.CLASSIC;fps=0;intensity=100
+                autoSync=true;syncOffset=0;intelligentParty=true;goveeHold=90
+                style=0;brightness=75;saturation=100
+                partyAtmosphere=PartyEngine.Atmosphere.SOCIAL;partyLook=PartyEngine.Look.FLUID
+                partyIntensity=100;partyRotation=true;partyArtwork=true
+                minimal=false;transitions=true;applySettings();controlCenter?.refresh()
+            }.show()
+    }
+
     fun settings() {
-        if (state.video || !active || dialog?.isShowing == true) return
-        val styles = arrayOf("Album gradient", "Soft artwork", "Solid color")
-        val target = visualizer.renderTarget()?.let { " · target ${it} FPS" } ?: ""
-        val frameLabel = rateLabel(fps)
-        val menu = arrayOf("Visualization · ${mode.label}", "Background · ${styles[style]}",
-            "Brightness · ${brightness}%", "Saturation · ${saturation}%",
-            "Reactivity · ${if (mode == Mode.PARTY) partyIntensity else intensity}%", "Visualizer frame rate · $frameLabel$target",
-            "Minimal interface · ${if (minimal) "On" else "Off"}",
-            "Transitions · ${if (transitions) "On" else "Off"}", "Reset display defaults",
-            "Receiver settings", "Playback controls", "Audio & performance",
-            "Party Mode · ${if (mode == Mode.PARTY) atmosphereLabel() else "Off"}")
-        dialog = AlertDialog.Builder(activity).setTitle("PowerCast settings")
-            .setItems(menu) { _, which ->
-                when (which) {
-                    0 -> choose("Visualization", Mode.values().map { it.label }.toTypedArray(), mode.ordinal) {
-                        if (mode != Mode.values()[it]) {
-                            stopVisualizer()
-                            if (mode != Mode.PARTY) lastNonParty=mode
-                            mode=Mode.values()[it]
-                            if (mode != Mode.PARTY) lastNonParty=mode
-                        }
+        if(state.video || !active || dialog?.isShowing==true || controlCenter?.isShowing==true)return
+        fun percent(v:Int)="$v%"
+        val sections=listOf(
+            PowerCastSettings.Section("Party","Set the room atmosphere and music-driven lighting.") {
+                listOf(
+                    toggleRow("Party Mode","Return to the previous visualization when switched off.",{mode==Mode.PARTY}){
+                        changeMode(if(mode==Mode.PARTY)lastNonParty else Mode.PARTY)
+                    },
+                    choiceRow("Atmosphere","Lounge · relaxed  /  Social · balanced  /  Hype · club energy  /  Auto · adaptive",
+                        {listOf("Lounge","Social","Hype","Auto")},{partyAtmosphere.ordinal}){
+                        partyAtmosphere=partyAtmospheres[it];applySettings()
+                    },
+                    intRow("Visual intensity","Changes effects only; audio volume is unaffected.",{intArrayOf(0,25,50,65,75,100)},{partyIntensity},::percent){
+                        partyIntensity=it;applySettings()
+                    },
+                    toggleRow("Automatic rotation","Morph between looks every 45 seconds of audible playback.",{partyRotation}){
+                        partyRotation=!partyRotation;applySettings()
+                    },
+                    choiceRow("Perimeter look","The starting look, or the fixed look when rotation is off.",
+                        {listOf("Fluid","Spectrum","Halo")},{partyLook.ordinal}){partyLook=partyLooks[it];applySettings()},
+                    toggleRow("Album artwork colors","Use the cover palette instead of the built-in color palette.",{partyArtwork}){
+                        partyArtwork=!partyArtwork;applySettings()
+                    },
+                    intRow("Govee color hold","How long the saturated beat accent holds for HDMI lighting.",{intArrayOf(60,90,120,150,180)},{goveeHold},{"$it ms"}){
+                        goveeHold=it;applySettings()
                     }
-                    1 -> choose("Background", styles, style) { style = it }
-                    2 -> {
-                        val levels=intArrayOf(25,50,75,100)
-                        choose("Brightness",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(brightness)) { brightness=levels[it] }
+                )
+            },
+            PowerCastSettings.Section("Display","Choose the screen layout, color and performance.") {
+                listOf(
+                    choiceRow("Visualization","Change the full-screen presentation.",{Mode.values().map{it.label}},{mode.ordinal}){changeMode(Mode.values()[it])},
+                    choiceRow("Background","For standard artwork-based visualizations.",{listOf("Album gradient","Soft artwork","Solid color")},{style}){style=it;applySettings()},
+                    intRow("Brightness","Caps the visual color brightness.",{intArrayOf(25,50,75,100)},{brightness},::percent){brightness=it;applySettings()},
+                    intRow("Saturation","Controls the strength of the colors.",{intArrayOf(0,70,100,130)},{saturation},::percent){saturation=it;applySettings()},
+                    intRow("Standard reactivity","Applies to non-Party visualizers.",{intArrayOf(25,50,100,150)},{intensity},::percent){intensity=it;applySettings()},
+                    intRow("Frame rate","Audio-first protection may temporarily lower this target.",{frameRates},{fps},{if(it==0)"Auto" else "$it FPS"}){fps=it;applySettings()},
+                    toggleRow("Minimal interface","Hide secondary playback details.",{minimal}){minimal=!minimal;applySettings()},
+                    toggleRow("Transitions","Fade artwork and background changes.",{transitions}){transitions=!transitions;applySettings()},
+                    PowerCastSettings.Row("Reset display defaults","Restore display and Party preferences.",{"Reset"},action={resetDisplay()})
+                )
+            },
+            PowerCastSettings.Section("Audio","Playback buffering, analysis, timing, and matrix surround.") {
+                listOf(
+                    choiceRow("Audio buffer","Applies when audio output next opens. Resilient is recommended.",
+                        {listOf("Balanced · 350 ms","Low latency · 125 ms","Resilient · 750 ms")},{AudioPreferences.profile(activity)}){
+                        AudioPreferences.setProfile(activity,it)
+                    },
+                    choiceRow("Party analysis","Adaptive PCM is recommended; Legacy remains available.",{listOf("Adaptive PCM","Legacy")},{if(intelligentParty)0 else 1}){
+                        intelligentParty=it==0;stopVisualizer();applySettings()
+                    },
+                    toggleRow("Automatic visualizer sync","Estimate the playback clock from audio output.",{autoSync}){
+                        autoSync=!autoSync;if(!autoSync&&syncOffset<0)syncOffset=0;stopVisualizer();applySettings()
+                    },
+                    intRow("Timing adjustment","Negative = earlier; positive = later.",
+                        {if(autoSync)intArrayOf(-200,-150,-100,-75,-50,-25,0,25,50,75,100,125,150,200,250,300,400,500)
+                         else intArrayOf(0,25,50,75,100,125,150,200,250,300,400,500)},
+                        {syncOffset},{if(it>0)"+$it ms" else "$it ms"}){syncOffset=it;stopVisualizer();applySettings()},
+                    choiceRow("Spatial audio","Matrix-compatible stereo for surround receivers; not discrete 5.1.",
+                        {AudioPreferences.spatialLabels.toList()},{AudioPreferences.spatialMode(activity)}){
+                        AudioPreferences.setSpatial(activity,it,AudioPreferences.spatialStrength(activity))
+                    },
+                    intRow("Surround intensity","Applies to enabled spatial profiles.",{AudioPreferences.spatialStrengths},
+                        {AudioPreferences.spatialStrength(activity)},::percent){
+                        AudioPreferences.setSpatial(activity,AudioPreferences.spatialMode(activity),it)
                     }
-                    3 -> {
-                        val levels=intArrayOf(0,70,100,130)
-                        choose("Saturation",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(saturation)) { saturation=levels[it] }
-                    }
-                    4 -> {
-                        if (mode == Mode.PARTY) { partySettings(); return@setItems }
-                        val levels=intArrayOf(25,50,100,150)
-                        choose("Audio reactivity",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(intensity)) { intensity=levels[it] }
-                    }
-                    5 -> {
-                        choose("Visualizer frame rate",frameRates.map { rateLabel(it) }.toTypedArray(),
-                            frameRates.indexOf(fps)) { fps=frameRates[it] }
-                    }
-                    6 -> { minimal=!minimal; applySettings() }
-                    7 -> { transitions=!transitions; applySettings() }
-                    8 -> {
-                        stopVisualizer()
-                        mode=Mode.CLASSIC; lastNonParty=Mode.CLASSIC; fps=0; intensity=100
-                        autoSync=true; syncOffset=0; intelligentParty=true; goveeHold=90
-                        style=0; brightness=75; saturation=100
-                        partyAtmosphere=PartyEngine.Atmosphere.SOCIAL; partyLook=PartyEngine.Look.FLUID
-                        partyIntensity=100; partyRotation=true; partyArtwork=true
-                        minimal=false; transitions=true; applySettings()
-                    }
-                    9 -> receiverSettings()
-                    10 -> playbackSettings()
-                    11 -> audioSettings()
-                    12 -> partySettings()
-                }
-            }.setNegativeButton("Close", null).show()
-    }
-
-    private fun partySettings() {
-        val enabled = mode == Mode.PARTY
-        val labels = arrayOf("Lounge · relaxed and subtle", "Social · colorful, balanced",
-            "Hype · powerful bass response", "Auto · adjusts to musical energy")
-        val looks = arrayOf("Fluid perimeter", "Spectrum emphasis", "Soft halo")
-        val options = arrayOf(
-            if (enabled) "Exit Party Mode" else "Start Party Mode",
-            "Atmosphere · ${atmosphereLabel()}",
-            "Visual intensity · $partyIntensity%",
-            "Automatic look rotation · ${if (partyRotation) "On (45 s)" else "Off"}",
-            "Starting / manual look · ${looks[partyLook.ordinal]}",
-            "Album artwork colors · ${if (partyArtwork) "On" else "Off"}",
-            "Analysis & Govee timing")
-        dialog = AlertDialog.Builder(activity).setTitle("Party Mode")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        stopVisualizer()
-                        if (!enabled) lastNonParty=mode
-                        mode = if (enabled) lastNonParty else Mode.PARTY
-                        applySettings()
-                    }
-                    1 -> partyChoose("Atmosphere",labels,partyAtmosphere.ordinal) {
-                        partyAtmosphere=partyAtmospheres[it]
-                    }
-                    2 -> {
-                        val values = intArrayOf(0,25,50,65,75,100)
-                        partyChoose("Party visual intensity (audio unchanged)",values.map { "$it%" }.toTypedArray(),
-                            values.indexOf(partyIntensity)) { partyIntensity=values[it] }
-                    }
-                    3 -> { partyRotation=!partyRotation; applySettings(); partySettings() }
-                    4 -> partyChoose("Perimeter look",looks,partyLook.ordinal) { partyLook=partyLooks[it] }
-                    5 -> { partyArtwork=!partyArtwork; applySettings(); partySettings() }
-                    6 -> audioSettings()
-                }
-            }.setNegativeButton("Back") { _, _ -> dialog=null; settings() }.show()
-    }
-
-    private fun partyChoose(label: String, values: Array<String>, selected: Int, change: (Int) -> Unit) {
-        dialog = AlertDialog.Builder(activity).setTitle(label)
-            .setSingleChoiceItems(values, selected) { d, which ->
-                change(which); applySettings(); d.dismiss(); partySettings()
-            }.setNegativeButton("Back") { _, _ -> partySettings() }.show()
-    }
-
-    private fun receiverSettings() {
-        val p = ReceiverPreferences.prefs(activity)
-        val options = arrayOf("Receiver name · ${ReceiverPreferences.name(activity)}",
-            "Start at boot / automatic recovery · ${if (ReceiverPreferences.autoStart(activity)) "On" else "Off"}",
-            "Open TV display when casting · ${if (ReceiverPreferences.autoOpen(activity)) "On" else "Off"}")
-        dialog = AlertDialog.Builder(activity).setTitle("Receiver settings")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> editReceiverName()
-                    1 -> {
-                        p.edit().putBoolean(ReceiverPreferences.AUTO_START, !ReceiverPreferences.autoStart(activity)).apply()
+                )
+            },
+            PowerCastSettings.Section("Receiver","AirPlay receiver identity and automatic startup.") {
+                val p=ReceiverPreferences.prefs(activity)
+                listOf(
+                    PowerCastSettings.Row("Receiver name","Renaming restarts the receiver and may disconnect playback.",{ReceiverPreferences.name(activity)},action={editReceiverName()}),
+                    toggleRow("Start at boot / recover","Keep receiver available automatically.",{ReceiverPreferences.autoStart(activity)}){
+                        p.edit().putBoolean(ReceiverPreferences.AUTO_START,!ReceiverPreferences.autoStart(activity)).apply()
                         ReceiverPreferences.schedule(activity)
-                        Toast.makeText(activity, "Applies to future automatic starts", Toast.LENGTH_SHORT).show()
-                        receiverSettings()
+                    },
+                    toggleRow("Open display on cast","Bring PowerCast forward when casting connects.",{ReceiverPreferences.autoOpen(activity)}){
+                        p.edit().putBoolean(ReceiverPreferences.AUTO_OPEN,!ReceiverPreferences.autoOpen(activity)).apply()
                     }
-                    2 -> {
-                        p.edit().putBoolean(ReceiverPreferences.AUTO_OPEN, !ReceiverPreferences.autoOpen(activity)).apply()
-                        receiverSettings()
-                    }
+                )
+            },
+            PowerCastSettings.Section("Playback","Control compatible AirPlay senders.") {
+                listOf("Previous track" to "previtem","Play / pause" to "playpause","Next track" to "nextitem").map { (title,command)->
+                    PowerCastSettings.Row(title,"",{"Select"},action={
+                        if(state.connected&&!state.video&&RemotePlayback.available())(activity as MainActivity).sendPlaybackCommand(command)
+                        else Toast.makeText(activity,"Sender remote control unavailable",Toast.LENGTH_SHORT).show()
+                    })
                 }
-            }.setNegativeButton("Close", null).show()
+            },
+            PowerCastSettings.Section("Diagnostics","Playback health and current visualizer session.") {
+                listOf(PowerCastSettings.Row("Refresh diagnostics","Read current counters.",{"Refresh"},action={controlCenter?.rebuildPage()}),
+                    PowerCastSettings.Row("Current status",value={diagnosticsText()}))
+            }
+        )
+        controlCenter=PowerCastSettings(activity,sections,settingsSection){settingsSection=it}.apply {
+            setOnDismissListener { controlCenter=null }
+            show()
+            window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT,android.view.WindowManager.LayoutParams.MATCH_PARENT)
+        }
     }
 
     private fun editReceiverName() {
@@ -634,6 +652,7 @@ class NowPlayingDisplay(private val activity: Activity) {
             .setNeutralButton("Default") { _, _ -> p.edit().remove(ReceiverPreferences.NAME).apply() }
             .setPositiveButton("Save", null).create()
         dialog = d
+        d.setOnDismissListener { controlCenter?.refresh() }
         d.show()
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val name = ReceiverPolicy.customName(input.text.toString())
@@ -642,107 +661,9 @@ class NowPlayingDisplay(private val activity: Activity) {
         }
     }
 
-    private fun playbackSettings() {
-        if (!state.connected || state.video || !RemotePlayback.available()) {
-            Toast.makeText(activity, "Sender remote control unavailable", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val commands = arrayOf("previtem", "playpause", "nextitem")
-        dialog = AlertDialog.Builder(activity).setTitle("Playback controls")
-            .setItems(arrayOf("Previous track", "Play / pause", "Next track")) { _, which ->
-                (activity as MainActivity).sendPlaybackCommand(commands[which])
-            }.setNegativeButton("Close", null).show()
-    }
-
-    private fun audioSettings() {
-        val labels = AudioPreferences.labels
-        val profile = AudioPreferences.profile(activity)
-        val offsetLabel = if (syncOffset > 0) "+${syncOffset} ms" else "${syncOffset} ms"
-        val options = arrayOf("Audio buffer · ${labels[profile]}",
-            "Visualizer sync · ${if (autoSync) "Auto (output estimate)" else "Manual"}",
-            "Visualizer delay adjustment · $offsetLabel",
-            "Audio diagnostics", "Spatial audio · ${AudioPreferences.spatialLabels[AudioPreferences.spatialMode(activity)]}",
-            "Party engine · ${if(intelligentParty) "Adaptive PCM" else "Legacy"}",
-            "Govee color hold · ${goveeHold} ms")
-        dialog = AlertDialog.Builder(activity).setTitle("Audio & performance")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        dialog = AlertDialog.Builder(activity).setTitle("Audio buffer profile")
-                            .setSingleChoiceItems(arrayOf("Balanced · 350 ms", "Low latency · 125 ms",
-                                "Resilient · 750 ms + 500 ms prebuffer"), profile) { d, selected ->
-                                AudioPreferences.setProfile(activity, selected)
-                                d.dismiss()
-                                Toast.makeText(activity, "Applies when audio output next opens", Toast.LENGTH_SHORT).show()
-                            }.setNegativeButton("Cancel", null).show()
-                    }
-                    1 -> {
-                        autoSync = !autoSync
-                        if (!autoSync && syncOffset < 0) syncOffset = 0
-                        stopVisualizer(); applySettings(); audioSettings()
-                    }
-                    2 -> {
-                        val values = if (autoSync) intArrayOf(-200,-150,-100,-75,-50,-25,0,25,50,75,100,125,150,200,250,300,400,500)
-                            else intArrayOf(0,25,50,75,100,125,150,200,250,300,400,500)
-                        choose("Visualizer timing: negative = earlier, positive = later", values.map {
-                            if (it > 0) "+$it ms" else "$it ms"
-                        }.toTypedArray(), values.indexOf(syncOffset)) {
-                            syncOffset = values[it]; stopVisualizer()
-                        }
-                    }
-                    3 -> audioDiagnostics()
-                    4 -> spatialSettings()
-                    5 -> choose("Party analysis engine",arrayOf("Adaptive PCM · multiband (recommended)","Legacy · stability-first detector"),if(intelligentParty)0 else 1){
-                        intelligentParty=it==0; stopVisualizer()
-                    }
-                    6 -> {
-                        val holds=intArrayOf(60,90,120,150,180)
-                        choose("Govee color pulse hold",holds.map{"${it} ms"}.toTypedArray(),holds.indexOf(goveeHold)){goveeHold=holds[it]}
-                    }
-                }
-            }.setNegativeButton("Close", null).show()
-    }
-
-    private fun spatialSettings() {
-        val mode = AudioPreferences.spatialMode(activity)
-        val strength = AudioPreferences.spatialStrength(activity)
-        val options = arrayOf(
-            "Music profile · ${AudioPreferences.spatialLabels[mode]}",
-            "Surround intensity · ${strength}%",
-            "About matrix-compatible audio")
-        dialog = AlertDialog.Builder(activity).setTitle("Spatial audio (beta)")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        dialog = AlertDialog.Builder(activity).setTitle("Spatial music profile")
-                            .setSingleChoiceItems(AudioPreferences.spatialLabels, mode) { d, selected ->
-                                AudioPreferences.setSpatial(activity, selected, strength)
-                                d.dismiss()
-                                spatialSettings()
-                            }.setNegativeButton("Cancel", null).show()
-                    }
-                    1 -> {
-                        val strengths = AudioPreferences.spatialStrengths
-                        dialog = AlertDialog.Builder(activity).setTitle("Surround intensity")
-                            .setSingleChoiceItems(strengths.map { "${it}%" }.toTypedArray(),
-                                strengths.indexOf(strength)) { d, selected ->
-                                AudioPreferences.setSpatial(activity, mode, strengths[selected])
-                                d.dismiss()
-                                spatialSettings()
-                            }.setNegativeButton("Cancel", null).show()
-                    }
-                    2 -> {
-                        dialog = AlertDialog.Builder(activity).setTitle("Spatial audio")
-                            .setMessage("For ALAC stereo music sent to a matrix-surround receiver (e.g. original Pro Logic). Select ordinary Pro Logic on the receiver and keep the TV audio in stereo PCM. Natural is subtle; Music is balanced; Concert is wider; Cinema favors stable transients. Original stereo disables processing. Changes apply during playback. AAC/mirroring is unchanged. This is not a discrete 5.1 or Atmos encoder.")
-                            .setPositiveButton("OK") { _, _ -> spatialSettings() }.show()
-                    }
-                }
-            }.setNegativeButton("Back") { _, _ -> audioSettings() }.show()
-    }
-
-    private fun audioDiagnostics() {
+    private fun diagnosticsText(): String {
         val s = MainActivity.nativeAudioStats()
-        if (s.size != 11) return
+        if (s.size != 11) return "Diagnostics unavailable"
         fun ms(frames: Long) = frames * 1000 / 44100
         val stateName = when (s[0].toInt()) {
             1 -> "Opening"; 2 -> "Running"; 3 -> "Recovering"; else -> "Idle"
@@ -766,16 +687,6 @@ ${visualizer.diagnostics()}
 ${if(mode == Mode.PARTY) "Hosting: ${atmosphereLabel()} · ${partyRing.partyStatus()} · $partyIntensity%" else ""}
 
 Current / last connection. XRuns can include pauses; this is not a measured HDMI or acoustic latency."""
-        dialog = AlertDialog.Builder(activity).setTitle("Audio diagnostics")
-            .setMessage(message).setPositiveButton("Refresh") { _, _ -> audioDiagnostics() }
-            .setNegativeButton("Close", null).show()
-    }
-
-    private fun choose(label: String, values: Array<String>, selected: Int, change: (Int) -> Unit) {
-        dialog = AlertDialog.Builder(activity).setTitle(label)
-            .setSingleChoiceItems(values, selected) { d, which ->
-                change(which); applySettings(); d.dismiss()
-            }.setNegativeButton("Cancel", null).show()
+        return message
     }
 }
-

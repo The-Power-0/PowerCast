@@ -25,7 +25,7 @@ public final class PartyEngine {
 
     // Smoothed output controls. Hype is still a colored contour, never a
     // full-screen white strobe. All geometry stays inside the original rim.
-    public float gain, chroma, motion, light, sideShape, horizontalShape, meterDetail, haloMix;
+    public float gain, chroma, motion, light, sideShape, horizontalShape, meterDetail, haloMix, stage;
     public float energyLevel() { return energy; }
     public Look look() { return to; }
     public float mood() { return mood; }
@@ -112,6 +112,10 @@ public final class PartyEngine {
         chroma = intensity * (.08f + .82f*mood);
         motion = intensity * (.12f + .88f*mood);
         light = intensity * (.36f + .64f*mood);
+        // A separate Hype-only presentation layer. Auto can grow into it
+        // as its energy estimate rises; Social/Lounge keep the clean rim.
+        float stageMood=clamp((mood-.56f)/.44f);
+        stage=intensity*stageMood*stageMood*(3f-2f*stageMood);
         float eased = blend*blend*(3f-2f*blend);
         sideShape = mix(side(from), side(to), eased);
         horizontalShape = mix(horizontal(from), horizontal(to), eased);

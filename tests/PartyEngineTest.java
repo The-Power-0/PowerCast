@@ -13,7 +13,7 @@ public class PartyEngineTest {
             now+=33;
             if(beats&&i%15==0)event=PartyBeatTimeline.pack(now,PartyBeatTimeline.KICK|PartyBeatTimeline.ACCENT,850);
             engine.update(sample,true,now,event);
-            check(engine.gain>=0&&engine.gain<=1.25f&&engine.chroma>=0&&engine.chroma<=1&&engine.light>=0&&engine.light<=1,"bounded presentation");
+            check(engine.gain>=0&&engine.gain<=1.25f&&engine.chroma>=0&&engine.chroma<=1&&engine.light>=0&&engine.light<=1&&engine.stage>=0&&engine.stage<=1,"bounded presentation");
         }
         return now;
     }
@@ -22,11 +22,14 @@ public class PartyEngineTest {
         float[] loud=sample(.30f,.4f),quiet=sample(.001f,.001f),silent=sample(0,0);
         e.configure(PartyEngine.Atmosphere.LOUNGE,100,false,PartyEngine.Look.FLUID);
         e.reset();long now=advance(e,loud,1000,3,true);float lounge=e.gain;
+        check(e.stage==0,"Lounge has no stage lighting");
         e.configure(PartyEngine.Atmosphere.SOCIAL,100,false,PartyEngine.Look.FLUID);
         now=advance(e,loud,now,3,true);float social=e.gain;
+        check(e.stage==0,"Social has no stage lighting");
         e.configure(PartyEngine.Atmosphere.HYPE,100,false,PartyEngine.Look.FLUID);
         now=advance(e,loud,now,3,true);
         check(lounge<social&&social<e.gain,"distinct profiles");
+        check(e.stage>.95f,"Hype enables the full stage layer");
         e.configure(PartyEngine.Atmosphere.AUTO,100,true,PartyEngine.Look.FLUID);
         e.reset();now=advance(e,quiet,now,20,false);float low=e.mood();
         now=advance(e,loud,now,25,true);float high=e.mood();
@@ -41,7 +44,7 @@ public class PartyEngineTest {
         now=advance(e,silent,now,60,false);check(e.look()==PartyEngine.Look.SPECTRUM,"silence doesn't rotate");
         now=advance(e,loud,now,42,true);check(e.look()==PartyEngine.Look.HALO,"active time rotation");
         e.configure(PartyEngine.Atmosphere.HYPE,0,false,PartyEngine.Look.HALO);
-        check(e.gain==0&&e.light==0&&e.chroma==0&&e.motion==0,"zero intensity really dark");
+        check(e.gain==0&&e.light==0&&e.chroma==0&&e.motion==0&&e.stage==0,"zero intensity really dark");
         // Eight hours simulated at 30 Hz, bounded outputs and rotating scenes.
         e.configure(PartyEngine.Atmosphere.AUTO,100,true,PartyEngine.Look.FLUID);e.reset();
         now=advance(e,loud,now,8*3600,true);
