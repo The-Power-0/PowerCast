@@ -22,7 +22,7 @@ public final class VisualizerPacer {
     public void setPlaybackCap(int cap) {
         int old=rate();
         playbackCap=Math.max(15,Math.min(60,cap));
-        if(rate()!=old)next=0;
+        if(rate()!=old){next=0;samples=late=healthyWindows=0;windowStart=lastVsync;}
     }
     public static int analysisRate(int requested, int analysis) {
         // Even a 60 Hz animation only needs 30 spectral measurements per
@@ -38,7 +38,7 @@ public final class VisualizerPacer {
             if (gap <= 0) return false;
             if (gap > 500_000_000L) {
                 next = 0; samples = late = healthyWindows = 0; windowStart = nanos;
-            } else if (requested == AUTO) {
+            } else if (requested == AUTO && playbackCap >= rate) {
                 samples++;
                 if (gap > displayPeriod * 3 / 2) late++;
                 if (nanos - windowStart >= 2_000_000_000L) {

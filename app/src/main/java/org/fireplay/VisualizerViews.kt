@@ -67,11 +67,11 @@ class AmbientVisualizerView(context: Context, attrs: AttributeSet?) : View(conte
     }
 }
 
-/** Party Studio: independent physical-edge percussion channels, 24 vertical
- * side meters and a full-width lower spectrum. Cached four-color sweeps and
- * batched line geometry; no frame bitmaps, blur, or per-frame allocations. */
+/** Bright, opaque HDMI sampling zones. The expensive full-screen sweep
+ * shader and overlapping translucent rails are replaced with a cached palette
+ * and pixel-aligned rectangles; only the small cover rim uses a shader. */
 class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint()
     private val hsv = FloatArray(3)
     private val signal = PartySignal()
     private val hosting = PartyEngine()
@@ -83,28 +83,37 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
     private var brightness = .75f
     private var saturation = 1f
     private val stops = IntArray(5)
-    private var sweep: SweepGradient? = null
+    private val palette = PartyEdgePalette()
+    private var ready = false
     private var coverSweep: SweepGradient? = null
-    private val screenMatrix = Matrix()
     private val coverMatrix = Matrix()
     private val coverBounds = RectF()
+    private val haloBounds = RectF()
     private var t = 0f
-    // Five luminance groups keep both banks to at most ten batched draws.
-    private val bins = Array(5){FloatArray(24*4)}
-    private val used = IntArray(5)
+    private val railTiles = 32
+    private val railAngles = IntArray(railTiles*2)
+    private val sideAngles = IntArray(24)
+    private val spectrumAngles = IntArray(24)
+    private val tileEdges = IntArray(railTiles+1)
+    private var drawWindow = 0L
+    private var drawCount = 0
+    private var measuredFps = 0f
+    private var lastDraw = 0L
+
+    fun drawRate(): String = if(android.os.SystemClock.uptimeMillis()-lastDraw>1100 || measuredFps<=0) "Idle / measuring"
+        else String.format(java.util.Locale.US,"%.1f FPS (draw calls)",measuredFps)
 
     fun theme(artwork: IntArray?, brightness: Int, saturation: Int) {
         lastArtwork=artwork
         val next=if(artworkColors)artwork?:fallback else fallback
         val b=(brightness/100f).coerceIn(0f,1f)
         val sat=(saturation/100f).coerceIn(0f,1.5f)
-        if (!colors.contentEquals(next)||this.brightness!=b||this.saturation!=sat||sweep==null){
+        if (!colors.contentEquals(next)||this.brightness!=b||this.saturation!=sat||!ready){
             colors=next;this.brightness=b;this.saturation=sat
-            rebuildShaders()
+            rebuildPalette()
         }
         invalidate()
     }
-
     fun artworkBounds(x: Float,y: Float,w: Float,h: Float) {
         if(w<=0f||h<=0f)return
         if(coverBounds.left==x&&coverBounds.top==y&&coverBounds.width()==w&&coverBounds.height()==h)return
@@ -112,49 +121,62 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         rebuildCover()
         invalidate()
     }
-
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
         t=VisualizerGeometry.partyRing(w,h).toFloat()
-        rebuildShaders()
+        for(i in 0..railTiles)tileEdges[i]=i*w/railTiles
+        for(i in 0 until railTiles){
+            val x=(tileEdges[i]+tileEdges[i+1])*.5f
+            railAngles[i]=PartyEdgePalette.angle(x,0f,w*.5f,h*.5f)
+            railAngles[i+railTiles]=PartyEdgePalette.angle(x,h.toFloat(),w*.5f,h*.5f)
+        }
+        val slot=(h-2*t)/12f
+        val margin=t*1.14f
+        val step=(w-2*margin)/24f
+        val baseline=VisualizerGeometry.goveeSpectrumBaseline(h.toFloat(),t)
+        for(i in 0 until 12){
+            val y=h-t-(i+.5f)*slot
+            sideAngles[i*2]=PartyEdgePalette.angle(0f,y,w*.5f,h*.5f)
+            sideAngles[i*2+1]=PartyEdgePalette.angle(w.toFloat(),y,w*.5f,h*.5f)
+        }
+        for(i in 0 until 24)spectrumAngles[i]=PartyEdgePalette.angle(margin+(i+.5f)*step,baseline,w*.5f,h*.5f)
+        rebuildPalette()
     }
-
-    private fun rebuildShaders() {
+    private fun rebuildPalette(){
         if(width<=0||height<=0)return
         for(i in 0 until 4){
             Color.colorToHSV(colors[i],hsv)
+            // Tone-map dark album colors for actual HDMI sampling, retaining
+            // source hue and neutral character. Respect brightness zero.
             val neutral=hsv[1]<.16f
-            // Preserve the source hue and tonal distinction. Neutral colors
-            // stay subdued instead of becoming bright white beat strobes.
-            hsv[2]=brightness*(if(neutral) .12f+.40f*hsv[2] else .24f+.76f*hsv[2])
+            hsv[2]=brightness*(if(neutral) .23f+.64f*hsv[2] else .52f+.48f*hsv[2])
             hsv[1]=(hsv[1]*saturation*1.12f).coerceIn(0f,1f)
             stops[i]=Color.HSVToColor(hsv)
         }
         stops[4]=stops[0]
-        sweep=SweepGradient(width*.5f,height*.5f,stops,null)
+        palette.rebuild(stops)
+        ready=true
         rebuildCover()
     }
-
     private fun rebuildCover(){
-        if(coverBounds.isEmpty||sweep==null)return
+        if(coverBounds.isEmpty||!ready)return
         coverSweep=SweepGradient(coverBounds.centerX(),coverBounds.centerY(),stops,null)
+        val rim=t*.045f
+        haloBounds.set(coverBounds.left-rim,coverBounds.top-rim,coverBounds.right+rim,coverBounds.bottom+rim)
     }
-
     fun configureParty(atmosphere: PartyEngine.Atmosphere, intensity: Int, rotation: Boolean,
                        artwork: Boolean, look: PartyEngine.Look) {
         hosting.configure(atmosphere,intensity,rotation,look)
         if(artworkColors!=artwork){
             artworkColors=artwork
             val next=if(artwork)lastArtwork?:fallback else fallback
-            if(!colors.contentEquals(next)){colors=next;rebuildShaders()}
+            if(!colors.contentEquals(next)){colors=next;rebuildPalette()}
         }
         invalidate()
     }
-
     fun partyStatus(): String = hosting.look().name.lowercase().replaceFirstChar { it.uppercase() }
     fun trackChanged(){lighting.tempo.reset()}
-    fun reset(){hosting.reset();signal.reset();lighting.reset();invalidate()}
-
+    fun reset(){hosting.reset();signal.reset();lighting.reset();drawWindow=0;drawCount=0;measuredFps=0f;invalidate()}
     fun frame(samples: FloatArray, receiving: Boolean, time: Long, beatAt: Long, minorAt: Long,
               kickAt: Long,hatAt: Long,holdMs: Int,bpm: Int,confidence: Int) {
         hosting.update(samples,receiving,time,beatAt)
@@ -162,96 +184,79 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         lighting.update(samples,receiving,signal,hosting,time,kickAt,hatAt,beatAt,holdMs,bpm,confidence)
         invalidate()
     }
-
-    private fun rail(c: Canvas,w: Float,h: Float,top: Boolean,depth: Float,level: Float){
-        if(level<.003f||depth<=0f)return
-        val d=t*depth
-        paint.alpha=(level*80).toInt().coerceIn(0,80)
-        c.drawRect(0f,if(top)0f else h-d,w,if(top)d else h,paint)
-        paint.alpha=(level*255).toInt().coerceIn(0,255)
-        val core=d*.57f
-        c.drawRect(0f,if(top)0f else h-core,w,if(top)core else h,paint)
-    }
-
-    private fun line(level: Float,x1: Float,y1: Float,x2: Float,y2: Float){
-        if(level<.012f)return
-        val b=(level*4.999f).toInt().coerceIn(0,4)
-        val i=used[b]
-        bins[b][i]=x1;bins[b][i+1]=y1;bins[b][i+2]=x2;bins[b][i+3]=y2
-        used[b]=i+4
-    }
-    private fun drawBins(c: Canvas,width: Float,alpha: Float){
-        if(alpha<=.003f)return
-        paint.strokeWidth=width;paint.strokeCap=Paint.Cap.ROUND
-        for(i in bins.indices)if(used[i]>0){
-            paint.alpha=(alpha*(.20f+.16f*i)*255f).toInt().coerceIn(0,255)
-            c.drawLines(bins[i],0,used[i],paint)
+    private fun rail(c: Canvas,h: Float,top: Boolean,depth: Float,level: Float,turn: Int){
+        val gain=PartyEdgePalette.railGain(signal.activity,hosting.light,level)
+        if(gain<.005f)return
+        val d=VisualizerGeometry.goveeRailDepth(t,depth)
+        val y0=if(top)0f else h-d
+        val y1=if(top)d else h
+        val offset=if(top)0 else railTiles
+        // Adjacent opaque tiles touch exactly at integer pixels, with no
+        // gaps or expensive alpha-blended cores; hue shifts continuously.
+        for(i in 0 until railTiles){
+            paint.color=palette.color(railAngles[offset+i],turn,gain)
+            c.drawRect(tileEdges[i].toFloat(),y0,tileEdges[i+1].toFloat(),y1,paint)
         }
     }
-
-    private fun sideMeters(c: Canvas,w: Float,h: Float){
-        used.fill(0)
+    private fun sideMeters(c: Canvas,w: Float,h: Float,turn: Int){
         val slot=(h-2*t)/12f
-        val stroke=t*.32f
-        val inset=stroke*.35f
+        val power=lighting.meterLight*(.75f+.25f*hosting.sideShape)
+        if(power<.005f)return
         for(i in 0 until 12){
-            // Low frequencies at the bottom, treble at the top. Each physical
-            // vertical segment has its own band and a permanent gap.
             val y=h-t-(i+.5f)*slot
             for(side in 0..1){
-                val level=lighting.meters[PartyLighting.sideBand(i,side==1)]
-                val extent=((slot-stroke)*(.10f+.68f*level)).coerceAtLeast(1f)*.5f
-                val x=if(side==0)inset else w-inset
-                line(level,x,y-extent,x,y+extent)
+                val band=PartyLighting.sideBand(i,side==1)
+                val level=lighting.meters[band]
+                val d=VisualizerGeometry.goveeSideDepth(t,level)
+                val extent=VisualizerGeometry.goveeSlotHeight(slot,level)*.5f
+                paint.color=palette.color(sideAngles[band],turn,PartyEdgePalette.sideGain(power,level))
+                c.drawRect(if(side==0)0f else w-d,y-extent,if(side==0)d else w,y+extent,paint)
             }
         }
-        val power=lighting.meterLight*(.52f+.48f*hosting.sideShape)
-        drawBins(c,stroke,power)
     }
-
-    private fun spectrum(c: Canvas,w: Float,h: Float){
-        used.fill(0)
-        val margin=t*1.18f
+    private fun spectrum(c: Canvas,w: Float,h: Float,turn: Int){
+        val margin=t*1.14f
         val span=(w-2*margin)/24f
-        val baseline=h*.883f
-        val maxHeight=h*(.105f+.045f*hosting.stage)
-        val stroke=minOf(span*.45f,t*.22f)
+        val baseline=VisualizerGeometry.goveeSpectrumBaseline(h,t)
+        val maxHeight=h*(.085f+.045f*hosting.stage)
+        val bar=span*.60f
         for(i in 0 until 24){
             val level=lighting.meters[i]
+            if(level<.012f)continue
             val x=margin+(i+.5f)*span
-            val extent=(maxHeight*level-stroke*.5f).coerceAtLeast(1f)
-            line(level,x,baseline-stroke*.5f-extent,x,baseline-stroke*.5f)
+            paint.color=palette.color(spectrumAngles[i],turn,lighting.meterLight*(.26f+.74f*level))
+            c.drawRect(x-bar*.5f,baseline-maxHeight*level,x+bar*.5f,baseline,paint)
         }
-        drawBins(c,stroke,lighting.meterLight*(.55f+.45f*hosting.meterDetail+.30f*hosting.stage).coerceAtMost(1f))
     }
-
     private fun artworkHalo(c: Canvas){
         val shader=coverSweep?:return
         if(coverBounds.isEmpty||lighting.haloLight<.003f)return
         coverMatrix.setRotate(lighting.tempo.angle,coverBounds.centerX(),coverBounds.centerY())
-        shader.setLocalMatrix(coverMatrix);paint.shader=shader
-        val r=coverBounds.width()*.046f
-        val spread=t*.13f
-        paint.alpha=(lighting.haloLight*40f).toInt().coerceIn(0,40)
-        c.drawRoundRect(coverBounds.left-spread,coverBounds.top-spread,coverBounds.right+spread,coverBounds.bottom+spread,r+spread,r+spread,paint)
-        val rim=t*.035f
-        paint.alpha=(lighting.haloLight*195f).toInt().coerceIn(0,195)
-        c.drawRoundRect(coverBounds.left-rim,coverBounds.top-rim,coverBounds.right+rim,coverBounds.bottom+rim,r+rim,r+rim,paint)
+        shader.setLocalMatrix(coverMatrix)
+        paint.shader=shader;paint.alpha=(lighting.haloLight*230f).toInt().coerceIn(0,230)
+        paint.isAntiAlias=true;paint.style=Paint.Style.STROKE;paint.strokeWidth=t*.065f
+        val r=coverBounds.width()*.046f+t*.045f
+        c.drawRoundRect(haloBounds,r,r,paint)
+        paint.shader=null;paint.alpha=255;paint.isAntiAlias=false;paint.style=Paint.Style.FILL
     }
-
     override fun onDraw(c: Canvas) {
-        c.drawColor(0xff07070a.toInt())
-        val shader=sweep?:return
-        if(t<=0f||hosting.light<=0f)return
+        // The parent already owns an opaque, dark Party background.
+        // Do not draw another full-screen layer over it.
+        val now=android.os.SystemClock.uptimeMillis()
+        if(drawWindow==0L||now-lastDraw>1100L){drawWindow=now;drawCount=0;measuredFps=0f}
+        lastDraw=now;drawCount++
+        if(now-drawWindow>=1000L){
+            measuredFps=(drawCount-1)*1000f/(now-drawWindow)
+            drawWindow=now;drawCount=1
+        }
+        if(!ready||t<=0f||hosting.light<=0f||brightness<=0f)return
         val w=width.toFloat();val h=height.toFloat()
+        val turn=PartyEdgePalette.rotation(lighting.tempo.angle)
         artworkHalo(c)
-        screenMatrix.setRotate(lighting.tempo.angle,w*.5f,h*.5f)
-        shader.setLocalMatrix(screenMatrix);paint.shader=shader
-        rail(c,w,h,true,lighting.top,lighting.hatLight)
-        rail(c,w,h,false,lighting.bottom,lighting.bassLight)
-        sideMeters(c,w,h)
-        spectrum(c,w,h)
-        paint.shader=null;paint.alpha=255
+        rail(c,h,true,lighting.top,lighting.hatLight,turn)
+        rail(c,h,false,lighting.bottom,lighting.bassLight,turn)
+        sideMeters(c,w,h,turn)
+        spectrum(c,w,h,turn)
     }
 }
 

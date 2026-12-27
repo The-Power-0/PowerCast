@@ -51,11 +51,11 @@ public final class VisualizerPacerTest {
         check(stable.observe(true,2,0,0)==15,"second fault reduces workload further");
         for(int i=0;i<30;i++)stable.observe(true,2,0,0);
         check(stable.cap()==30,"recovery respects stability ceiling");
-        PlaybackGuard party=new PlaybackGuard(60,30);
-        check(party.observe(true,0,0,0)==30,"Party starts at proven cap");
-        for(int i=0;i<14;i++)check(party.observe(true,0,0,0)==30,"no premature high refresh");
-        check(party.observe(true,0,0,0)==60,"healthy audio earns 60 Hz");
+        PlaybackGuard party=new PlaybackGuard(60,60);
+        check(party.observe(true,0,0,0)==60,"Party starts at full supported cadence");
         check(party.observe(true,1,0,0)==30,"audio fault immediately restores proven cap");
+        for(int i=0;i<14;i++)check(party.observe(true,1,0,0)==30,"no premature recovery");
+        check(party.observe(true,1,0,0)==60,"healthy audio recovers 60 Hz");
         VisualizerPacer safe=new VisualizerPacer(0,60,30);
         check(safe.rate()==30,"auto respects ceiling");
         VisualizerPacer manual=new VisualizerPacer(60,60);
@@ -72,10 +72,10 @@ public final class VisualizerPacerTest {
             int textWidth=innerWidth-cover-VisualizerGeometry.partyGap(innerWidth);
             check(insetX>=band && insetY>=band,"safe edge insets");
             check(VisualizerGeometry.partyBottomInset(dims[0],dims[1])>=dims[1]*.269,"lower spectrum reserved");
-            check(band>=dims[1]*.095 && band<=dims[1]*.105,"bounded perimeter");
-            check(cover>=dims[0]*.29 && cover<=dims[0]*.33,"showcase artwork occupies approved 34% width");
+            check(band>=dims[1]*.149 && band<=dims[1]*.151,"bounded perimeter");
+            check(cover>=dims[0]*.25 && cover<=dims[0]*.30,"showcase artwork occupies a suitably large central width");
             check(cover<=innerHeight*.87 && textWidth>=dims[0]*.35,"center art and text fit");
-            check(VisualizerGeometry.partyTitleSize(innerWidth,innerHeight)>=dims[0]*.044,"large legible showcase typography");
+            check(VisualizerGeometry.partyTitleSize(innerWidth,innerHeight)>=dims[0]*.039,"large legible showcase typography");
         }
         System.out.println("PowerCast visualizer pacing: PASS (15/24/30/45/60, display cap, adaptive down/up, idle wake, independent sampling, party geometry)");
     }

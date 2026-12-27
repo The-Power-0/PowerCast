@@ -47,8 +47,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private val choreographer = Choreographer.getInstance()
         private val ceiling = if(analysis==3) 60 else 30
         private val pacer = VisualizerPacer(rate, displayHz, ceiling)
-        init { pacer.setPlaybackCap(30) }
-        @Volatile private var effectiveRate = minOf(30, pacer.rate())
+        init { pacer.setPlaybackCap(ceiling) }
+        @Volatile private var effectiveRate = pacer.rate()
         fun targetRate() = effectiveRate
         private val work = FloatArray(VisualizerDynamics.VALUES)
         private val captured = FloatArray(VisualizerDynamics.VALUES)
@@ -60,8 +60,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private val timingPair = LongArray(2)
         private val beatPair = LongArray(6)
         private var nextAnalysis = 0L
-        private val playbackGuard = PlaybackGuard(ceiling,30)
-        @Volatile private var playbackCap = 30
+        private val playbackGuard = PlaybackGuard(ceiling,ceiling)
+        @Volatile private var playbackCap = ceiling
         private var nextHealthCheck = 0L
         private var beatAt = -1L
         private var sharedBeat = -1L

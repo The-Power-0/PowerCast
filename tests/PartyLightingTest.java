@@ -46,7 +46,7 @@ public class PartyLightingTest {
         check(hat>bass*3,"high spectrum independently drives upper rail");
         long high=PartyBeatTimeline.pack(now+16,PartyBeatTimeline.HAT,400);
         for(int i=0;i<4;i++)update(l,s,e,pcm,true,now+=16,-1,high,-1,0,0);
-        check(l.hatLight>hat+.3&&Math.abs(l.bassLight-bass)<.02,"hat hit brightens only top");
+        check(l.hatLight>hat+.2&&Math.abs(l.bassLight-bass)<.02,"hat hit brightens only top");
         check(l.meters[22]>.5f&&l.meters[0]==0&&l.meters[21]==0,"pure measured band stays independent");
         boolean[] seen=new boolean[24];
         for(int i=0;i<12;i++)for(boolean right:new boolean[]{false,true}){

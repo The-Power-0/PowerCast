@@ -4,7 +4,7 @@ package org.fireplay;
 public final class VisualizerGeometry {
     private VisualizerGeometry() {}
     public static int partyRing(int width, int height) {
-        return Math.round(Math.max(0, Math.min(width, height)) * .10f);
+        return Math.round(Math.max(0, Math.min(width, height)) * .15f);
     }
     /** Four disjoint, pixel-aligned bands; never fill or clip a center hole. */
     public static void partyEdges(int width, int height, int[] edges) {
@@ -21,6 +21,20 @@ public final class VisualizerGeometry {
     }
     public static float partyBase(float thickness) { return thickness*.35f; }
 
+    /** HDMI boxes average physical edge pixels. Never let a live rail
+     * collapse into a hairline; keep the inner edge safely outside the art. */
+    public static float goveeRailDepth(float thickness,float pulse){
+        return thickness*(.55f+.45f*unit(pulse));
+    }
+    public static float goveeSideDepth(float thickness,float level){
+        return thickness*(.44f+.56f*unit(level));
+    }
+    public static float goveeSlotHeight(float slot,float level){
+        return slot*(.68f+.20f*unit(level));
+    }
+    public static float goveeSpectrumBaseline(float height,float thickness){
+        return height-thickness-height*.018f;
+    }
     /** Neighbor-weighted profile with no interpolation overshoot. All 24 bands
      * stay independent, but adjacent points naturally join into a fluid wave. */
     public static float partyProfileWidth(float thickness,float[] levels,int index) {
@@ -42,7 +56,7 @@ public final class VisualizerGeometry {
     }
     /** Reserve a distinct lower spectrum stage, independent of the bass rail. */
     public static int partyBottomInset(int width,int height){
-        return Math.max(partyRing(width,height),Math.round(height*.27f));
+        return Math.max(partyRing(width,height),Math.round(height*.30f));
     }
     public static int partyGap(int innerWidth){return Math.max(0,Math.round(innerWidth*.058f));}
     public static float partyTitleSize(int innerWidth,int innerHeight) {

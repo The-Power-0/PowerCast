@@ -413,7 +413,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         val soft = value.softArtwork
         val next: Drawable = when {
             mode == Mode.NIGHT -> ColorDrawable(VisualTheme.grade(value.color,minOf(brightness,18),50))
-            mode == Mode.PARTY -> ColorDrawable(Color.BLACK)
+            mode == Mode.PARTY -> ColorDrawable(0xff07070a.toInt())
             mode == Mode.VINYL -> GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(VisualTheme.mix(primary,Color.BLACK,.76),
                     VisualTheme.mix(secondary,Color.BLACK,.88), 0xff090a0e.toInt()))
@@ -583,7 +583,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                     toggleRow("Album artwork colors","Extract four actual cover swatches for the tempo-driven gradient.",{partyArtwork}){
                         partyArtwork=!partyArtwork;applySettings()
                     },
-                    intRow("Govee color hold","How long real bass hits hold at the HDMI edge; hats have their own faster response.",{intArrayOf(60,90,120,150,180)},{goveeHold},{"$it ms"}){
+                    intRow("Govee color hold","How long real bass hits hold at the HDMI edge; hats have a shorter independent hold.",{intArrayOf(60,90,120,150,180)},{goveeHold},{"$it ms"}){
                         goveeHold=it;applySettings()
                     }
                 )
@@ -595,7 +595,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                     intRow("Brightness","Caps the visual color brightness.",{intArrayOf(25,50,75,100)},{brightness},::percent){brightness=it;applySettings()},
                     intRow("Saturation","Controls the strength of the colors.",{intArrayOf(0,70,100,130)},{saturation},::percent){saturation=it;applySettings()},
                     intRow("Standard reactivity","Applies to non-Party visualizers.",{intArrayOf(25,50,100,150)},{intensity},::percent){intensity=it;applySettings()},
-                    intRow("Frame rate","Party can reach 60 FPS when audio is healthy; other looks remain capped at 30.",{frameRates},{fps},{if(it==0)"Auto" else "$it FPS"}){fps=it;applySettings()},
+                    intRow("Frame rate","Party starts at up to 60 FPS; real audio faults reduce it automatically. Other looks stay capped at 30.",{frameRates},{fps},{if(it==0)"Auto" else "$it FPS"}){fps=it;applySettings()},
                     toggleRow("Minimal interface","Hide secondary playback details.",{minimal}){minimal=!minimal;applySettings()},
                     toggleRow("Transitions","Fade artwork and background changes.",{transitions}){transitions=!transitions;applySettings()},
                     PowerCastSettings.Row("Reset display defaults","Restore display and Party preferences.",{"Reset"},action={resetDisplay()})
@@ -706,6 +706,7 @@ AAC input drops: ${s[10]}
 
 Visualizer (current session):
 ${visualizer.diagnostics()}
+${if(mode==Mode.PARTY) "Party measured draw cadence: ${partyRing.drawRate()}" else ""}
 ${if(mode == Mode.PARTY) "Hosting: ${atmosphereLabel()} · ${partyRing.partyStatus()} · $partyIntensity%" else ""}
 
 Current / last connection. XRuns can include pauses; this is not a measured HDMI or acoustic latency."""

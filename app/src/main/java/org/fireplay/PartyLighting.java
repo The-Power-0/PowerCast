@@ -16,7 +16,7 @@ public final class PartyLighting {
         float dt=last<0?1f/60:Math.max(0,Math.min(.10f,(now-last)*.001f));
         last=now;
         float low=receiving?peak(s.levels,0,5):0;
-        float high=receiving?peak(s.levels,19,24):0;
+        float high=receiving?Math.max(peak(s.levels,19,24), (float)Math.sqrt(peak(pcm,18,24))):0;
         float rawBass=receiving?unit(pcm[25]):0;
         // The bass rail listens to the low spectrum and real kick events.
         // Legacy accents have no drum typing; never let one fake a hi-hat.
@@ -24,24 +24,24 @@ public final class PartyLighting {
         if((kind&(PartyBeatTimeline.KICK|PartyBeatTimeline.SNARE|PartyBeatTimeline.HAT))==0&&low>.08f&&rawBass>.003f
                 &&PartyBeatTimeline.time(accent)>PartyBeatTimeline.time(kick))kick=accent;
         float k=event(kick,now,Math.max(60,Math.min(180,hold)),95,1f);
-        float h=event(hat,now,Math.max(28,Math.min(65,hold/2)),68,2.5f);
+        float h=event(hat,now,Math.max(65,Math.min(115,hold*3/4)),82,2.5f);
         float bass=unit(.38f*low+.29f*(float)Math.sqrt(rawBass)+.84f*k);
-        float hats=unit(.45f*high+.95f*h);
+        float hats=unit(.62f*high+.95f*h);
         float light=e.light;
-        float rail= .10f+.12f*e.stage;
+        float rail= .04f+.08f*e.stage;
         float bWanted=unit((.045f*s.activity+.94f*bass)*light);
         float hWanted=unit((.035f*s.activity+.94f*hats)*light);
         bassLight=smooth(bassLight,bWanted,dt,bWanted>bassLight?.016f:.105f);
         hatLight=smooth(hatLight,hWanted,dt,hWanted>hatLight?.012f:.065f);
-        bottom=smooth(bottom,unit(rail+.69f*bass*(.62f+.38f*e.horizontalShape)),dt,.045f);
-        top=smooth(top,unit(rail+.58f*hats*(.62f+.38f*e.horizontalShape)),dt,.037f);
+        bottom=smooth(bottom,unit(rail+.88f*bass*(.82f+.18f*e.horizontalShape)),dt,.045f);
+        top=smooth(top,unit(rail+.88f*hats*(.82f+.18f*e.horizontalShape)),dt,.037f);
         meterLight=smooth(meterLight,light*s.activity,dt,.080f);
         haloLight=smooth(haloLight,light*s.activity*(.24f+.3f*s.energy+.28f*e.stage*s.chromaPulse),dt,.09f);
         // All 24 independent PCM bands drive local bars, no fake bouncing.
         // A softer curve exposes quieter music while preserving zero/silence.
         float a=1f-(float)Math.exp(-dt/.032f),r=1f-(float)Math.exp(-dt/.112f);
         for(int i=0;i<24;i++){
-            float target=receiving?unit((unit(pcm[i])-.09f)*1.23f*e.gain):0;
+            float target=receiving?unit((float)Math.sqrt(Math.max(0,unit(pcm[i])-.025f))*1.10f*e.gain):0;
             meters[i]+=(target-meters[i])*(target>meters[i]?a:r);
             if(meters[i]<.001f)meters[i]=0;
         }
