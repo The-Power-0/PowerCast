@@ -7,10 +7,6 @@
 #include <cstring>
 #include <chrono>
 #include <mutex>
-#include "types.h"
-#include "fvec.h"
-#include "cvec.h"
-#include "onset/drums.h"
 
 
 namespace {
@@ -30,6 +26,43 @@ struct Event { int64_t accepted=0,presented=0; int kind=0,strength=0,bpm=0,confi
 float unit(float v){return std::clamp(v,0.f,1.f);}
 float db(float v){return 20.f*std::log10(std::max(v,1e-7f));}
 float coef(float seconds){return 1.f-std::exp(-float(Hop)/Rate/seconds);}
+// Compact log-spectrum novelty. Inspired by the SuperFlux local frequency
+// maximum (Böck & Widmer, DAFx 2013), combined with adaptive band-envelope
+// rise gates and a high-frequency novelty cue. Original implementation;
+// no per-bin logarithm, model, lookahead buffer or third-party runtime.
+struct Novelty {
+    std::array<float,PC_VIS_BANDS> previous{};
+    std::array<float,4> mean{},deviation{},value{};
+    bool ready=false;
+    void update(const std::array<float,PC_VIS_BANDS>& level){
+        value.fill(0);
+        if(!ready){previous=level;ready=true;return;}
+        constexpr int starts[]={0,6,15,21}, ends[]={6,15,21,24};
+        for(int g=0;g<4;++g){
+            float total=0;
+            for(int i=starts[g];i<ends[g];++i){
+                float ref=previous[i];
+                // Keep narrow sub-bass bands independent, but reject a
+                // spectral peak simply moving one band in the mid/highs.
+                if(g>0){
+                    if(i>starts[g])ref=std::max(ref,previous[i-1]*.96f);
+                    if(i+1<ends[g])ref=std::max(ref,previous[i+1]*.96f);
+                }
+                total+=std::max(0.f,level[i]-ref);
+            }
+            float flux=total/(ends[g]-starts[g]);
+            float threshold=mean[g]*1.5f+deviation[g]*1.2f+.055f;
+            value[g]=std::max(0.f,flux-threshold);
+            // Learn the floor slowly and clip the contribution of big
+            // transients so a single drop doesn't mask the next beat.
+            float clipped=std::min(flux,mean[g]+.55f);
+            float difference=std::abs(clipped-mean[g]);
+            mean[g]+=(clipped-mean[g])*.043f;
+            deviation[g]+=(difference-deviation[g])*.043f;
+        }
+        previous=level;
+    }
+};
 
 // Confidence is derived from observed kick/snare intervals, not a master clock.
 // Fold subdivisions onto the 70-180 BPM range; never synthesize an event.
@@ -63,21 +96,21 @@ struct Rhythm {
 // All state below is consumer-owned, protected from an old HandlerThread
 // briefly overlapping a new one. The audio writer never takes this mutex.
 class Engine {
-    aubio_drums_t *drums=new_aubio_drums(N,Hop,Rate);
     // Scalar radix-2 kernel, fixed storage and precomputed twiddles. No
     // ABI-specific SIMD alignment requirements or per-window scratch allocation.
     std::array<float,N> re{},im{};
     std::array<float,N/2> cosine{},sine{};
     std::array<unsigned,N> reversed{};
     std::array<float,N> left{},right{},win{};
-    std::array<float,Bins> magnitude{},phase{};
-    std::array<float,6> drum{};
+    std::array<float,Bins> power{};
+    std::array<float,PC_VIS_BANDS> logBands{};
+    Novelty novelty;
     std::array<float,PC_VIS_VALUES> spectrum{};
     std::array<Event,64> events{};
     int ehead=0,ecount=0,cursor=0,filled=0,quiet=0;
     uint32_t generation=0,lastSeq=0;bool haveSeq=false,fresh=false,initialized=false;
     int64_t accepted=0,presented=0,lastMajor=-10000,lastKick=-10000,lastSnare=-10000,lastHat=-10000;
-    float loud=-27.f,bassBase=0,bodyBase=0,rattleBase=0,hatBase=0;
+    float loud=-27.f,bassBase=0,bodyBase=0,rattleBase=0,hatBase=0,rmsBase=0;
     Rhythm rhythm;
     struct Pending { int64_t a=0,p=0; int kind=0;float strength=0; };
     std::array<Pending,2> pending{};int ppos=0;
@@ -88,8 +121,7 @@ class Engine {
     void resetState(uint32_t epoch){
         generation=epoch;haveSeq=false;fresh=false;initialized=false;
         ehead=ecount=cursor=filled=quiet=ppos=0;accepted=presented=0;lastMajor=lastKick=lastSnare=lastHat=-10000;
-        loud=-27.f;bassBase=bodyBase=rattleBase=hatBase=0;rhythm={};pending={};left.fill(0);right.fill(0);spectrum.fill(0);
-        if(drums) aubio_drums_reset(drums);
+        loud=-27.f;bassBase=bodyBase=rattleBase=hatBase=rmsBase=0;rhythm={};novelty={};pending={};left.fill(0);right.fill(0);spectrum.fill(0);
     }
     void process(const Packet &p){
         float ls=0,rs=0;
@@ -99,12 +131,29 @@ class Engine {
         }
         filled=std::min(N,filled+Hop);
         float hopRms=std::sqrt((ls+rs)/(2*Hop));
+        // Once a full window contains inaudible PCM, bypass the FFT.
+        // Keep the playout clock and zero snapshot current without asking
+        // the renderer or audio writer to do more work.
+        if(hopRms<.00015f) quiet=std::min(quiet+1,QuietHops+1);
+        else quiet=0;
+        if(quiet==QuietHops){
+            pending={};rhythm={};novelty={};bassBase=bodyBase=rattleBase=hatBase=rmsBase=0;
+        }
         if(filled<N)return;
+        if(quiet>=((N+Hop-1)/Hop)){
+            spectrum.fill(0);fresh=true;
+            accepted=p.accepted-23;presented=p.presented>0?p.presented-23:0;
+            pending={};
+            return;
+        }
         // Pack stereo into a complex FFT so opposite-phase audio still has
         // its true power. Use the same portable butterfly math as Legacy.
+        float sum=0,weighted=0;
         for(int i=0;i<N;++i){
             const int at=(cursor+i)&(N-1),j=reversed[i];
-            re[j]=left[at]*win[i]; im[j]=right[at]*win[i];
+            const float l=left[at],r=right[at],w=win[i];
+            re[j]=l*w; im[j]=r*w;
+            sum+=l*l+r*r;weighted+=re[j]*re[j]+im[j]*im[j];
         }
         for(int len=2;len<=N;len<<=1){
             const int half=len/2,stride=N/len;
@@ -114,68 +163,79 @@ class Engine {
                 re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;
             }
         }
-        for(int k=0;k<Bins;++k){
+        constexpr float normalization=4.f/(N*N);
+        // All bands use power directly. Square roots only at the 24
+        // presentation bands and four physical onset bands, rather than
+        // each of the 1025 FFT bins.
+        for(int k=1;k<Bins;++k){
             const int j=(N-k)&(N-1);
-            magnitude[k]=std::sqrt((re[k]*re[k]+im[k]*im[k]+re[j]*re[j]+im[j]*im[j])*.25f);
+            power[k]=(re[k]*re[k]+im[k]*im[k]+re[j]*re[j]+im[j]*im[j])*normalization;
         }
-        const float norm=4.f/N;
-        float sum=0,weighted=0;for(int i=0;i<N;++i){float pwr=left[i]*left[i]+right[i]*right[i];sum+=pwr;weighted+=pwr*win[(i+N-cursor)&(N-1)]*win[(i+N-cursor)&(N-1)];}
         const float rms=std::sqrt(sum/(2*N)),winRms=std::sqrt(weighted/(.75f*N));
         // Slow whole-program AGC for display only; does not alter PCM or erase dynamics.
         if(rms>.00035f){
             const float target=std::clamp(db(rms),-52.f,-8.f);
-            if(!initialized){loud=target;initialized=true;}else loud+=(target-loud)*coef(target>loud?.6f:3.f);
+            if(!initialized){loud=target;initialized=true;}else {static const float attack=coef(.6f),release=coef(3.f);loud+=(target-loud)*(target>loud?attack:release);}
         }
         const float gainDb=std::clamp(-24.f-loud,-12.f,24.f);
         constexpr float edges[PC_VIS_BANDS+1]={21,43,65,86,108,140,180,230,290,370,470,600,760,970,1230,1560,1980,2510,3180,4030,5100,6460,8180,10000,16000};
         for(int i=0;i<PC_VIS_BANDS;++i){
             int lo=std::max(1,int(std::ceil(edges[i]*N/Rate))),hi=std::max(lo,int(std::ceil(edges[i+1]*N/Rate))-1);
             float energy=0,peak=0;
-            for(int k=lo;k<=hi;++k){float v=magnitude[k]*norm;peak=std::max(peak,v);energy+=v*v;}
-            float v=.65f*peak+.35f*std::sqrt(energy/(hi-lo+1));
-            spectrum[i]=rms>.0002f?unit((db(v)+gainDb+60.f)/60.f):0.f;
+            for(int k=lo;k<=hi;++k){float v=power[k];peak=std::max(peak,v);energy+=v;}
+            float v=.65f*std::sqrt(peak)+.35f*std::sqrt(energy/(hi-lo+1));
+            // One compressed spectral representation, before display AGC.
+            // Dynamic gain changes therefore cannot manufacture onsets.
+            const float level=db(v);
+            logBands[i]=std::max(0.f,(level+74.f)*.11512925f);
+            spectrum[i]=rms>.0002f?unit((level+gainDb+60.f)/60.f):0.f;
         }
-        float bass=0;for(int k=2;k<=7;++k)bass=std::max(bass,magnitude[k]*norm);
+        float bass=0;for(int k=2;k<=7;++k)bass=std::max(bass,power[k]);bass=std::sqrt(bass);
         spectrum[24]=rms;spectrum[25]=unit(bass);fresh=true;
         accepted=p.accepted-23;presented=p.presented>0?p.presented-23:0;
-        if(hopRms<.0002f){if(++quiet>=QuietHops){if(quiet==QuietHops){if(drums)aubio_drums_reset(drums);pending={};rhythm={};bassBase=bodyBase=rattleBase=hatBase=0;}quiet=std::min(quiet,QuietHops+1);return;}}
-        else quiet=0;
-        // Causal, adaptive bass novelty (not periodic 808 level). Library
-        // supplies SuperFlux-style kick/snare/hat novelty.
+
+        // Multiband log flux plus physical envelopes. High-band flux
+        // contributes to cymbal detail but alone cannot command a full
+        // perimeter accent. Mid/high confirmation helps acoustic percussion.
+        novelty.update(logBands);
         auto band=[&](int lo,int hi){
-            float sum=0;for(int k=lo;k<=hi;k++){float v=magnitude[k]*norm;sum+=v*v;}return std::sqrt(sum);
+            float total=0;for(int k=lo;k<=hi;k++)total+=power[k];return std::sqrt(total);
         };
         float body=band(7,18),rattle=band(93,278),hat=band(372,696);
         float bassRise=std::max(0.f,bass-bassBase);
         float bodyRise=std::max(0.f,body-bodyBase),rattleRise=std::max(0.f,rattle-rattleBase),hatRise=std::max(0.f,hat-hatBase);
-        auto follow=[](float &base,float value){base+=(value-base)*coef(value>base?.035f:.14f);};
-        follow(bassBase,bass);follow(bodyBase,body);follow(rattleBase,rattle);follow(hatBase,hat);
-        cvec_t grain{Bins,magnitude.data(),phase.data()};
-        fvec_t out{6,drum.data()};
-        // Only the light spectral-flux detector; avoid the expensive
-        // classifier and its sample-rate biquads on TV SoCs. Physical
-        // novelty gates below also provide a detector if allocation fails.
-        if(drums)aubio_drums_do(drums,&grain,&out);
-        auto hitStrength=[](float s){return s>0.f?unit(.30f+.28f*std::log2(std::max(1.f,s))):0.f;};
-        const float k=hitStrength(drum[0]),s=hitStrength(drum[1]),h=hitStrength(drum[2]);
-        // Spectral leakage and tiny numerical fluctuations are not drum hits.
-        // Require physical band energy and a relative rise as well as aubio's
-        // novelty threshold, especially when an 808 is sustained.
+        float rmsRise=std::max(0.f,winRms-rmsBase);
+        static const float fast=coef(.035f),slow=coef(.14f);
+        auto follow=[&](float &base,float value){base+=(value-base)*(value>base?fast:slow);};
+        follow(bassBase,bass);follow(bodyBase,body);follow(rattleBase,rattle);follow(hatBase,hat);follow(rmsBase,winRms);
+        const auto &flux=novelty.value;
         const bool lowOK=bass>std::max(.00045f,winRms*.15f)&&bassRise>std::max(.00025f,bass*.12f);
         const bool snareOK=body>std::max(.0005f,winRms*.11f)&&rattle>std::max(.0006f,winRms*.055f)
             &&bodyRise>std::max(.00025f,body*.10f)&&rattleRise>std::max(.00025f,rattle*.08f)
             &&body>std::max(hat,rattle)*.48f;
         const bool hatOK=hat>std::max(.0005f,winRms*.065f)&&hatRise>std::max(.00025f,hat*.20f);
-        // Use the library's novelty plus a physical fast-rise candidate.
-        // The latter handles rapid repeated attacks when the novelty curve
-        // stays elevated between hits. The per-class cooldown is independent.
-        int kinds=((k>0||lowOK)?PC_KICK:0)|((s>0||snareOK)?PC_SNARE:0)|((h>0||hatOK)?PC_HAT:0);
         const int physical=(lowOK?PC_KICK:0)|(snareOK?PC_SNARE:0)|(hatOK?PC_HAT:0);
-        float strength=std::max({k,s,h,physical?.5f:0.f});
+        // An adaptive novelty candidate must be supported by physical
+        // energy. Strong envelope rises cover quiet attacks and fast
+        // rolls that keep the flux floor elevated.
+        const bool kickCandidate=lowOK&&(flux[0]>.025f||bassRise>bass*.22f);
+        const bool snareCandidate=snareOK&&(flux[1]+flux[2]>.055f||bodyRise>body*.18f);
+        const bool hatCandidate=hatOK&&(flux[2]+flux[3]>.045f||hatRise>hat*.32f);
+        int kinds=(kickCandidate?PC_KICK:0)|(snareCandidate?PC_SNARE:0)|(hatCandidate?PC_HAT:0);
+        // Strength reflects both novelty and relative energy rise instead
+        // of presenting every beat at maximum brightness.
+        float strength=unit(.28f+.23f*std::max({flux[0],flux[1],flux[2],flux[3]})
+               +.42f*std::max({bassRise/std::max(bass,.0005f),bodyRise/std::max(body,.0005f),
+                   rattleRise/std::max(rattle,.0005f),hatRise/std::max(hat,.0005f),
+                   rmsRise/std::max(winRms,.0005f)}));
         Pending current{p.accepted-OnsetLookbackMs,p.presented>0?p.presented-OnsetLookbackMs:0,kinds,strength};
         pending[ppos]=current;ppos=(ppos+1)%2;
-        auto prior=pending[ppos];if(prior.a<=0||!prior.kind||(hopRms<.00015f&&quiet>=QuietHops))return;
+        auto prior=pending[ppos];if(prior.a<=0||!prior.kind)return;
         int kind=prior.kind & physical;
+        // Very short cymbal attacks can end before the confirmation hop.
+        // The candidate already passed physical and novelty gates; do not
+        // require a second high-band rise.
+        kind|=prior.kind&PC_HAT;
         // Use the confirmation frame's energy (the trailing Hann window
         // captures the attack more fully after one hop).
         if((prior.kind&PC_KICK)&&lowOK&&(bassRise>std::max(.0006f,bass*.20f)))kind|=PC_KICK;
@@ -206,7 +266,6 @@ public:
         }
         for(int i=0;i<N/2;++i){cosine[i]=std::cos(-2*Pi*i/N);sine[i]=std::sin(-2*Pi*i/N);}
     }
-    ~Engine(){if(drums)del_aubio_drums(drums);}
     bool drain(uint32_t epoch){
         if(epoch!=powercast_visualizer_epoch())return false;
         if(epoch!=generation)resetState(epoch);

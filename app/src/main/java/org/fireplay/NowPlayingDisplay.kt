@@ -30,7 +30,7 @@ import java.util.Locale
 class NowPlayingDisplay(private val activity: Activity) {
     private enum class Mode(val label: String, val reactive: Boolean) {
         CLASSIC("Classic", false), ATMOSPHERE("Atmosphere", true), VINYL("Vinyl", true),
-        SPECTRUM("Spectrum", true), NIGHT("Night", false), PARTY("Party", true)
+        SPECTRUM("Spectrum", true), NIGHT("Night", false), PARTY("Party Mode", true)
     }
     private val container = activity.findViewById<View>(R.id.now_playing)
     private val header = activity.findViewById<View>(R.id.playback_header)
@@ -58,18 +58,33 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var transitions = prefs.getBoolean("transitions", true)
     private var mode = Mode.values().firstOrNull { it.name == prefs.getString("visualizer_mode", "CLASSIC") }
         ?: Mode.CLASSIC
+    private var lastNonParty = Mode.values().firstOrNull { !it.equals(Mode.PARTY) && it.name == prefs.getString("hosting_previous_mode", "CLASSIC") } ?: Mode.CLASSIC
     private val frameRates = intArrayOf(0,15,24,30)
     private var fps = prefs.getInt("visualizer_fps", 0).let { if (it in frameRates) it else 0 }
     private fun rateLabel(rate: Int) = if (rate == 0) "Auto (playback-first, up to 30 FPS)" else "$rate FPS"
     private var intensity = prefs.getInt("visualizer_intensity", 100).coerceIn(25,150)
     private var autoSync = prefs.getBoolean("visualizer_auto_sync", true)
-    private var intelligentParty = if (prefs.getBoolean("stability_defaults_v2", false)) {
-        prefs.getBoolean("party_intelligence", false)
+    // The new fixed-storage analyzer is the default for this update;
+    // keep the explicit legacy switch for devices needing the lighter path.
+    private var intelligentParty = if (prefs.getBoolean("hosting_engine_v1", false)) {
+        prefs.getBoolean("party_intelligence", true)
     } else {
-        prefs.edit().putBoolean("party_intelligence", false)
-            .putBoolean("stability_defaults_v2", true).apply()
-        false
+        prefs.edit().putBoolean("party_intelligence", true)
+            .putBoolean("hosting_engine_v1", true).apply()
+        true
     }
+    private val partyAtmospheres = PartyEngine.Atmosphere.values()
+    private val partyLooks = PartyEngine.Look.values()
+    private var partyAtmosphere = partyAtmospheres.firstOrNull {
+        it.name == prefs.getString("hosting_atmosphere", "SOCIAL")
+    } ?: PartyEngine.Atmosphere.SOCIAL
+    private var partyLook = partyLooks.firstOrNull {
+        it.name == prefs.getString("hosting_look", "FLUID")
+    } ?: PartyEngine.Look.FLUID
+    private var partyIntensity = prefs.getInt("hosting_intensity",100).coerceIn(0,100)
+    private var partyRotation = prefs.getBoolean("hosting_rotation",true)
+    private var partyArtwork = prefs.getBoolean("hosting_artwork",true)
+    private fun atmosphereLabel() = partyAtmosphere.name.lowercase().replaceFirstChar { it.uppercase() }
     private var goveeHold = prefs.getInt("party_govee_hold", 90).coerceIn(60,180)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
@@ -77,7 +92,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         if (mode != Mode.VINYL && mode != Mode.PARTY) dynamics.update(samples, receiving, time, intensity/100f)
         when (mode) {
             Mode.ATMOSPHERE -> ambient.frame(dynamics)
-            Mode.PARTY -> partyRing.frame(samples, receiving, time, intensity/100f, beatAt, minorAt, goveeHold)
+            Mode.PARTY -> partyRing.frame(samples, receiving, time, beatAt, minorAt, goveeHold)
             Mode.VINYL -> vinyl.frame(receiving, frameNanos)
             Mode.SPECTRUM -> spectrum.frame(dynamics)
             else -> Unit
@@ -253,6 +268,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         ambient.visibility = if (ambientMode) View.VISIBLE else View.GONE
         partyRing.visibility = if (party) View.VISIBLE else View.GONE
         spectrum.visibility = if (mode == Mode.SPECTRUM) View.VISIBLE else View.GONE
+        if (party) partyRing.configureParty(partyAtmosphere,partyIntensity,partyRotation,partyArtwork,partyLook)
         if (force || themeChanged || artChanged) {
             if (ambientMode) ambient.theme(state.color,state.accent,brightness,saturation)
             if (party) partyRing.theme(state.partyHues,brightness,saturation)
@@ -465,7 +481,11 @@ class NowPlayingDisplay(private val activity: Activity) {
             .putInt("visualizer_fps",fps).putInt("visualizer_intensity",intensity)
             .putBoolean("visualizer_auto_sync", autoSync)
             .putInt("visualizer_sync_offset", syncOffset)
-            .putBoolean("party_intelligence",intelligentParty).putInt("party_govee_hold",goveeHold).apply()
+            .putBoolean("party_intelligence",intelligentParty).putInt("party_govee_hold",goveeHold)
+            .putString("hosting_previous_mode",lastNonParty.name)
+            .putString("hosting_atmosphere",partyAtmosphere.name)
+            .putString("hosting_look",partyLook.name).putInt("hosting_intensity",partyIntensity)
+            .putBoolean("hosting_rotation",partyRotation).putBoolean("hosting_artwork",partyArtwork).apply()
         if (visible && active) {
             finishAnimations()
             update(state, true)
@@ -479,15 +499,21 @@ class NowPlayingDisplay(private val activity: Activity) {
         val frameLabel = rateLabel(fps)
         val menu = arrayOf("Visualization · ${mode.label}", "Background · ${styles[style]}",
             "Brightness · ${brightness}%", "Saturation · ${saturation}%",
-            "Reactivity · ${intensity}%", "Visualizer frame rate · $frameLabel$target",
+            "Reactivity · ${if (mode == Mode.PARTY) partyIntensity else intensity}%", "Visualizer frame rate · $frameLabel$target",
             "Minimal interface · ${if (minimal) "On" else "Off"}",
             "Transitions · ${if (transitions) "On" else "Off"}", "Reset display defaults",
-            "Receiver settings", "Playback controls", "Audio & performance")
+            "Receiver settings", "Playback controls", "Audio & performance",
+            "Party Mode · ${if (mode == Mode.PARTY) atmosphereLabel() else "Off"}")
         dialog = AlertDialog.Builder(activity).setTitle("PowerCast settings")
             .setItems(menu) { _, which ->
                 when (which) {
                     0 -> choose("Visualization", Mode.values().map { it.label }.toTypedArray(), mode.ordinal) {
-                        if (mode != Mode.values()[it]) { stopVisualizer(); mode=Mode.values()[it] }
+                        if (mode != Mode.values()[it]) {
+                            stopVisualizer()
+                            if (mode != Mode.PARTY) lastNonParty=mode
+                            mode=Mode.values()[it]
+                            if (mode != Mode.PARTY) lastNonParty=mode
+                        }
                     }
                     1 -> choose("Background", styles, style) { style = it }
                     2 -> {
@@ -499,6 +525,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                         choose("Saturation",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(saturation)) { saturation=levels[it] }
                     }
                     4 -> {
+                        if (mode == Mode.PARTY) { partySettings(); return@setItems }
                         val levels=intArrayOf(25,50,100,150)
                         choose("Audio reactivity",levels.map { "${it}%" }.toTypedArray(),levels.indexOf(intensity)) { intensity=levels[it] }
                     }
@@ -510,16 +537,64 @@ class NowPlayingDisplay(private val activity: Activity) {
                     7 -> { transitions=!transitions; applySettings() }
                     8 -> {
                         stopVisualizer()
-                        mode=Mode.CLASSIC; fps=0; intensity=100
-                        autoSync=true; syncOffset=0; intelligentParty=false; goveeHold=90
+                        mode=Mode.CLASSIC; lastNonParty=Mode.CLASSIC; fps=0; intensity=100
+                        autoSync=true; syncOffset=0; intelligentParty=true; goveeHold=90
                         style=0; brightness=75; saturation=100
+                        partyAtmosphere=PartyEngine.Atmosphere.SOCIAL; partyLook=PartyEngine.Look.FLUID
+                        partyIntensity=100; partyRotation=true; partyArtwork=true
                         minimal=false; transitions=true; applySettings()
                     }
                     9 -> receiverSettings()
                     10 -> playbackSettings()
                     11 -> audioSettings()
+                    12 -> partySettings()
                 }
             }.setNegativeButton("Close", null).show()
+    }
+
+    private fun partySettings() {
+        val enabled = mode == Mode.PARTY
+        val labels = arrayOf("Lounge · relaxed and subtle", "Social · colorful, balanced",
+            "Hype · powerful bass response", "Auto · adjusts to musical energy")
+        val looks = arrayOf("Fluid perimeter", "Spectrum emphasis", "Soft halo")
+        val options = arrayOf(
+            if (enabled) "Exit Party Mode" else "Start Party Mode",
+            "Atmosphere · ${atmosphereLabel()}",
+            "Visual intensity · $partyIntensity%",
+            "Automatic look rotation · ${if (partyRotation) "On (45 s)" else "Off"}",
+            "Starting / manual look · ${looks[partyLook.ordinal]}",
+            "Album artwork colors · ${if (partyArtwork) "On" else "Off"}",
+            "Analysis & Govee timing")
+        dialog = AlertDialog.Builder(activity).setTitle("Party Mode")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        stopVisualizer()
+                        if (!enabled) lastNonParty=mode
+                        mode = if (enabled) lastNonParty else Mode.PARTY
+                        applySettings()
+                    }
+                    1 -> partyChoose("Atmosphere",labels,partyAtmosphere.ordinal) {
+                        partyAtmosphere=partyAtmospheres[it]
+                    }
+                    2 -> {
+                        val values = intArrayOf(0,25,50,65,75,100)
+                        partyChoose("Party visual intensity (audio unchanged)",values.map { "$it%" }.toTypedArray(),
+                            values.indexOf(partyIntensity)) { partyIntensity=values[it] }
+                    }
+                    3 -> { partyRotation=!partyRotation; applySettings(); partySettings() }
+                    4 -> partyChoose("Perimeter look",looks,partyLook.ordinal) { partyLook=partyLooks[it] }
+                    5 -> { partyArtwork=!partyArtwork; applySettings(); partySettings() }
+                    6 -> audioSettings()
+                }
+            }.setNegativeButton("Back") { _, _ -> dialog=null; settings() }.show()
+    }
+
+    private fun partyChoose(label: String, values: Array<String>, selected: Int, change: (Int) -> Unit) {
+        dialog = AlertDialog.Builder(activity).setTitle(label)
+            .setSingleChoiceItems(values, selected) { d, which ->
+                change(which); applySettings(); d.dismiss(); partySettings()
+            }.setNegativeButton("Back") { _, _ -> partySettings() }.show()
     }
 
     private fun receiverSettings() {
@@ -587,7 +662,7 @@ class NowPlayingDisplay(private val activity: Activity) {
             "Visualizer sync · ${if (autoSync) "Auto (output estimate)" else "Manual"}",
             "Visualizer delay adjustment · $offsetLabel",
             "Audio diagnostics", "Spatial audio · ${AudioPreferences.spatialLabels[AudioPreferences.spatialMode(activity)]}",
-            "Party engine · ${if(intelligentParty) "Intelligence (Hip-Hop Beta)" else "Legacy"}",
+            "Party engine · ${if(intelligentParty) "Adaptive PCM" else "Legacy"}",
             "Govee color hold · ${goveeHold} ms")
         dialog = AlertDialog.Builder(activity).setTitle("Audio & performance")
             .setItems(options) { _, which ->
@@ -617,7 +692,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                     }
                     3 -> audioDiagnostics()
                     4 -> spatialSettings()
-                    5 -> choose("Party analysis engine",arrayOf("Intelligence · hip-hop tuned (beta)","Legacy · stability-first detector"),if(intelligentParty)0 else 1){
+                    5 -> choose("Party analysis engine",arrayOf("Adaptive PCM · multiband (recommended)","Legacy · stability-first detector"),if(intelligentParty)0 else 1){
                         intelligentParty=it==0; stopVisualizer()
                     }
                     6 -> {
@@ -688,6 +763,7 @@ AAC input drops: ${s[10]}
 
 Visualizer (current session):
 ${visualizer.diagnostics()}
+${if(mode == Mode.PARTY) "Hosting: ${atmosphereLabel()} · ${partyRing.partyStatus()} · $partyIntensity%" else ""}
 
 Current / last connection. XRuns can include pauses; this is not a measured HDMI or acoustic latency."""
         dialog = AlertDialog.Builder(activity).setTitle("Audio diagnostics")

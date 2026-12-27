@@ -84,7 +84,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         @Volatile private var deliveredCount = 0L
         @Volatile private var latestRms = 0f
         @Volatile private var recent = false
-        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis · PCM accents: $beatCount\nParty engine: ${if (intelligent) "Intelligence (Hip-Hop)" else "Legacy"} · BPM: $bpm · confidence: ${confidence/10}%\nAnalysis queue overruns: ${MainActivity.nativeVisualizerOverruns()} · Playback protection: ${if(playbackCap<30) "$playbackCap FPS cap" else "normal"}"
+        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis · PCM accents: $beatCount\nParty engine: ${if (intelligent) "Adaptive PCM" else "Legacy"} · BPM: $bpm · confidence: ${confidence/10}%\nAnalysis queue overruns: ${MainActivity.nativeVisualizerOverruns()} · Playback protection: ${if(playbackCap<30) "$playbackCap FPS cap" else "normal"}"
         private val frame = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!alive.get() || session !== this@Session) return
@@ -188,8 +188,10 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                                 history.pushAt(captured, base + offsetMs)
                             } else history.push(captured, start, delay)
                             capturedCount++
-                            settled = false
-                            quietSince = -1L
+                            if (analysis != 3 || captured[VisualizerDynamics.BANDS] > .00015f) {
+                                settled = false
+                                quietSince = -1L
+                            }
                         } else {
                             epoch = after ushr 32
                             history.clear(); beatHistory.clear(); minorHistory.clear(); beatAt = -1L; minorAt = -1L; bpm = 0; confidence = 0; nextAnalysis = 0L
@@ -205,7 +207,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 }
                 // Bursty AAudio writes and delay-history jitter previously made
                 // activity flicker off between samples while music was playing.
-                val fresh = start - lastData <= VisualizerPacer.activityHoldMs(analysis) ||
+                val dataFresh = start - lastData <= VisualizerPacer.activityHoldMs(analysis)
+                val fresh = (dataFresh && (analysis != 3 || work[VisualizerDynamics.BANDS] > .00015f)) ||
                     (analysis == 3 && beatAt > 0 && start-PartyBeatTimeline.time(beatAt) < 320)
                 recent = fresh
                 if(!fresh || (beatAt>0 && start-PartyBeatTimeline.time(beatAt)>2000)){bpm=0;confidence=0}
@@ -222,7 +225,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                     publish(fresh, keep)
                     settled = !keep
                 }
-                val period = if (settled) (if (analysis == 3) 100L else 200L) else if (analysis == 3) 33L else analysisPeriod
+                val period = if (settled) (if (analysis == 3 && intelligent) 50L else if (analysis == 3) 100L else 200L) else if (analysis == 3) 33L else analysisPeriod
                 if (alive.get()) worker.postDelayed(this,
                     (period - (SystemClock.uptimeMillis() - start)).coerceAtLeast(1))
             }

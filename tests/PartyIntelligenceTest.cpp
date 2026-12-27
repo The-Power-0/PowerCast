@@ -60,6 +60,17 @@ Result run(int duration,int scenario,float gain=1.f,bool opposite=true,bool adva
                     float age=(ms-hit)*.001f;
                     if(age>=0&&age<.026f)v+=.10f*std::exp(-age*100)*hf*std::sin(2*Pi*10500*age);
                 }
+            }else if(scenario==5){ // sustained frequency modulation; not repeated attacks
+                if(ms>100&&ms<duration-300){
+                    float t=frame/float(RATE);
+                    v=.20f*std::sin(2*Pi*440.f*t+.9f*std::sin(2*Pi*5.f*t));
+                }
+            }else if(scenario==6 || scenario==7){ // tempo changes across test sessions
+                int interval=scenario==6?667:400;
+                for(int hit=500;hit<duration-300;hit+=interval) {
+                    float age=(ms-hit)*.001f;
+                    if(age>=0&&age<.12f)v+=.48f*std::exp(-age*28)*std::sin(2*Pi*(50*age+1.8f*(1-std::exp(-age*30))));
+                }
             }
             packet[2*i]=static_cast<int16_t>(std::clamp(v*gain,-.98f,.98f)*32767);
             packet[2*i+1]=opposite?-packet[2*i]:packet[2*i];
@@ -88,6 +99,20 @@ int main(){
     auto quiet=run(5000,1,.18f),silence=run(3000,0,0.f);
     auto legacy=run(5000,1,1.f,true,false);
     auto mixed=run(5000,4);
+    auto vibrato=run(5000,5);
+    auto slow=run(8000,6),fast=run(5000,7);
+    auto veryQuiet=run(5000,1,.08f,false);
+    auto mono=run(5000,1,1.f,false);
+    assert(count(vibrato,PC_ACCENT,350)<=1);
+    assert(slow.bpm>=85&&slow.bpm<=95&&slow.confidence>=500);
+    assert(fast.bpm>=145&&fast.bpm<=155&&fast.confidence>=500);
+    assert(count(veryQuiet,PC_ACCENT)>=7);
+    assert(count(mono,PC_ACCENT)==count(kick,PC_ACCENT));
+    for(auto h:kick.hits)if(h.kind&PC_ACCENT){
+        int target=((h.ms+250)/500)*500;
+        assert(std::abs(h.ms-target)<=35);
+    }
+
     for(auto p:std::vector<std::pair<const char*,Result*>>{{"bass",&bass},{"kick",&kick},{"hat",&hat},{"snare",&snare},{"quiet kick",&quiet},{"silence",&silence},{"legacy",&legacy},{"mixed",&mixed}}){
         std::cout<<p.first<<" hits="<<p.second->hits.size()<<" accents="<<count(*p.second,PC_ACCENT)<<" BPM="<<p.second->bpm<<" confidence="<<p.second->confidence<<" spectrum="<<p.second->maxSpectrum<<"\n";
         for(auto h:p.second->hits){std::cout<<h.ms<<":"<<h.kind<<" ";}std::cout<<"\n";

@@ -1,12 +1,11 @@
-# PowerCast 0.10.2-beta — Playback-first stability
+# PowerCast 0.11.0-beta — Party Engine
 
-Playback now takes priority over low latency and expensive visuals.
+- Lounge, Social, Hype and Auto atmospheres for year-round hosting.
+- Independent Party visual intensity, optional artwork colors, and smooth active-time rotation between Fluid, Spectrum and Halo perimeter looks; no extra lights required.
+- Rewritten adaptive PCM analyzer: full-rate packed stereo FFT, maximum-filtered compressed band flux, locally adaptive novelty and physical drum gates, confidence-based tempo, and separate kick/snare/hat animation. No artificial beat clock.
+- Fixed storage, reused FFT power, silence bypass, existing bounded worker and legacy detector fallback. Audio output buffering, spatial processing, signing and package identity unchanged.
+- Use remote Menu or Select → Party Mode → Start Party Mode. The recommended analysis engine is Adaptive PCM; Legacy remains available under Audio & performance.
 
-- Resilient is automatically selected on upgrade: 500 ms PCM prebuffer, 750 ms AAudio target (device permitting), 2-second bounded reservoir. Short bursts still play after a bounded wait.
-- Longer tolerance for temporary sink stalls, adaptive growth without shrinking Resilient, and recovery after prolonged input gaps.
-- Double RTP retransmission/reorder capacity and reject malformed packets without process aborts. Harden the native ALAC decoder against invalid partial-frame sizes and input/predictor bounds.
-- Party uses the lighter Legacy analysis engine by default. Retains Hi-Fi Showcase, album colors, real PCM-driven lighting, sync trim, and optional Intelligence. All reactive rendering is capped at 30 FPS and reduced to 24/15 FPS under audio pressure.
-- Bound pending artwork and reduce bitmap decode size to 640 pixels.
-- Retain package identity, signing key, spatial settings and AAC/mirroring buffer policy.
+Method credits: Böck & Widmer (DAFx-13 SuperFlux), librosa documentation, Essentia onset tutorial; prior aubio-ledfx/PFFFT attribution retained. The compact implementation is original PowerCast code.
 
-Validation: host native writer, simulated 250 ms producer stall with exact accepted PCM, 10 simulated minutes of Party analysis, decoder bounds tests with the actual vendored ALAC codec, flush and recovery regression coverage. Physical Fire TV validation and crash-log confirmation are still pending.
+Host regression coverage includes synthetic percussion/tempo and vibrato, exact PCM writer, ten simulated minutes of native analysis, and eight simulated hours of hosting policy. Physical Fire TV/Govee timing, performance and long-session playback are not yet verified.

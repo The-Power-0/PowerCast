@@ -75,11 +75,15 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val hsv = floatArrayOf(0f, .92f, .85f)
     private val signal = PartySignal()
+    private val hosting = PartyEngine()
+    private val fallbackHues = PartyPalette.fromPixels(null)
+    private var artworkColors = true
+    private var lastArtworkHues: FloatArray? = null
     private val wide = Path()
     private val core = Path()
     private val rotation = Matrix()
     private val stops = IntArray(49)
-    private var hues = PartyPalette.fromPixels(null)
+    private var hues = fallbackHues
     private var gradient: SweepGradient? = null
     private var beatGradient: LinearGradient? = null
     private val accentShaders = arrayOfNulls<LinearGradient>(24)
@@ -89,7 +93,8 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
     private var saturation = .92f
 
     fun theme(artworkHues: FloatArray?, brightness: Int, saturation: Int) {
-        val next = artworkHues ?: PartyPalette.fromPixels(null)
+        lastArtworkHues = artworkHues
+        val next = if (artworkColors) artworkHues ?: fallbackHues else fallbackHues
         val b=(brightness/100f).coerceIn(0f,1f)
         val s=(.72f+.24f*saturation/100f).coerceIn(.72f,1f)
         if (!hues.contentEquals(next) || this.brightness!=b || this.saturation!=s || gradient==null) {
@@ -137,12 +142,29 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         beatGradient=accentShaders[index]
     }
 
-    fun reset() { signal.reset();beatHue=Float.NaN;beatGradient=null;invalidate() }
+    fun configureParty(atmosphere: PartyEngine.Atmosphere, intensity: Int, rotation: Boolean,
+                       artwork: Boolean, look: PartyEngine.Look) {
+        hosting.configure(atmosphere,intensity,rotation,look)
+        if (artworkColors != artwork) {
+            artworkColors = artwork
+            val next = if (artwork) lastArtworkHues ?: fallbackHues else fallbackHues
+            if (!hues.contentEquals(next)) {
+                hues = next
+                rebuildShader()
+            }
+        }
+        invalidate()
+    }
 
-    fun frame(samples: FloatArray, receiving: Boolean, time: Long, reactivity: Float, beatAt: Long, minorAt: Long, holdMs: Int) {
+    fun partyStatus(): String = hosting.look().name.lowercase().replaceFirstChar { it.uppercase() }
+
+    fun reset() { hosting.reset();signal.reset();beatHue=Float.NaN;beatGradient=null;invalidate() }
+
+    fun frame(samples: FloatArray, receiving: Boolean, time: Long, beatAt: Long, minorAt: Long, holdMs: Int) {
         val prior=signal.colors.beats()
         val angle=signal.colors.angle()
-        signal.updateEvents(samples,receiving,time,reactivity,beatAt,minorAt,holdMs)
+        hosting.update(samples,receiving,time,beatAt)
+        signal.updateEvents(samples,receiving,time,hosting.gain,beatAt,minorAt,holdMs,hosting.motion)
         if(signal.colors.beats()!=prior){
             beatHue=PartyPalette.beatAccent(hues,angle,beatHue)
             rebuildBeatShader()
@@ -155,7 +177,15 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
     // edge zone. No separate corner rectangles or disconnected side bars.
     private fun rim(path: Path, w: Float, h: Float, scale: Float) {
         val b=VisualizerGeometry.partyBase(t)
-        val top=b+(VisualizerGeometry.partyBeatDepth(t,signal.pulse)-b)*scale
+        val top=b+(VisualizerGeometry.partyBeatDepth(t,signal.snarePulse)-b)*scale*hosting.horizontalShape
+        val bottom=b+(VisualizerGeometry.partyBeatDepth(t,signal.kickPulse)-b)*scale*hosting.horizontalShape
+        fun sideDepth(index: Int): Float {
+            val fluid=VisualizerGeometry.partyProfileWidth(t,signal.levels,index)
+            val direct=VisualizerGeometry.partySideWidth(t,signal.levels[index])
+            val detail=fluid+(direct-fluid)*hosting.meterDetail
+            val wash=VisualizerGeometry.partySideWidth(t,signal.energy*.65f)
+            return b+((detail+(wash-detail)*hosting.haloMix)-b)*scale*hosting.sideShape
+        }
         path.rewind()
         path.fillType=Path.FillType.EVEN_ODD
         path.addRect(0f,0f,w,h,Path.Direction.CW)
@@ -168,7 +198,7 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         // Right spectrum: treble at top, bass at bottom. Controlled cubic
         // segments cannot overshoot the endpoints or the safe perimeter.
         for(i in 0 until bands) {
-            val depth=b+(VisualizerGeometry.partyProfileWidth(t,signal.levels,bands-1-i)-b)*scale
+            val depth=sideDepth(bands-1-i)
             val nx=w-depth; val ny=b+(i+.5f)*span
             val mid=(y+ny)*.5f
             path.cubicTo(x,mid,nx,mid,nx,ny)
@@ -176,13 +206,13 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         }
         var mid=(y+h-b)*.5f
         path.cubicTo(x,mid,w-b,mid,w-b,h-b)
-        path.cubicTo(w*.73f,h-b,w*.66f,h-top,w*.5f,h-top)
-        path.cubicTo(w*.34f,h-top,w*.27f,h-b,b,h-b)
+        path.cubicTo(w*.73f,h-b,w*.66f,h-bottom,w*.5f,h-bottom)
+        path.cubicTo(w*.34f,h-bottom,w*.27f,h-b,b,h-b)
         x=b; y=h-b
         // Left spectrum is the exact geometry mirror, but the global sweep
         // shader carries colors around the complete loop without a seam.
         for(i in 0 until bands) {
-            val depth=b+(VisualizerGeometry.partyProfileWidth(t,signal.levels,i)-b)*scale
+            val depth=sideDepth(i)
             val nx=depth; val ny=h-b-(i+.5f)*span
             mid=(y+ny)*.5f
             path.cubicTo(x,mid,nx,mid,nx,ny)
@@ -203,7 +233,7 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         paint.shader=shader
         // Bright solid outer rail for HDMI sampling; a softer inner liquid
         // contour adds depth without tinting the artwork or the black center.
-        val light=maxOf(.18f+.82f*signal.activity,signal.chromaPulse*.96f)
+        val light=maxOf(.18f+.82f*signal.activity,signal.chromaPulse*.96f)*hosting.light
         rim(wide,w,h,1f)
         paint.alpha=(light*142).toInt().coerceIn(0,255)
         c.drawPath(wide,paint)
@@ -213,7 +243,7 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         val flash=beatGradient
         if(flash!=null && signal.chromaPulse>.001f){
             paint.shader=flash
-            paint.alpha=(light*signal.chromaPulse*255).toInt().coerceIn(0,255)
+            paint.alpha=(light*signal.chromaPulse*hosting.chroma*(.65f+.35f*signal.accentStrength)*255).toInt().coerceIn(0,255)
             c.drawPath(wide,paint)
         }
         paint.alpha=255; paint.shader=null

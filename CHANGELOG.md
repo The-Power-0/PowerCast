@@ -1,5 +1,12 @@
 # PowerCast changelog
 
+## [0.11.0-beta] — 2026-12-27
+
+- Add Party Engine hosting profiles: Lounge, Social, Hype, adaptive Auto; independent intensity, fixed/rotating perimeter looks and album palette toggle.
+- Fuse compressed multiband spectral novelty and physical drum energy/rise; reuse FFT-bin power, bypass full silent windows, avoid per-bin magnitude/log processing and retain the Legacy detector.
+- Keep playout-clock synchronization, existing audio buffering and 30/24/15 FPS protection. Separate low-band and percussion motion; smooth active-time look rotation and settle true silence.
+- Add host coverage for tempo changes, quiet attacks, vibrato rejection, stereo invariance, and eight simulated hours of hosting policy. Physical hardware validation remains pending.
+
 ## [0.10.2-beta] — 2026-12-26
 
 ### Playback-first stability
