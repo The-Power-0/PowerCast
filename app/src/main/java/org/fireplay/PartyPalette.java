@@ -42,20 +42,17 @@ public final class PartyPalette {
             weights[best]=0;
             if(populations[best]<Math.max(1,pixels.length/120))continue;
             float hue=sums[best]/weight;
-            if(separated(result,n,hue,39f))result[n++]=hue;
+            if(separated(result,n,hue,24f))result[n++]=hue;
         }
-        if(n==0)return FALLBACK.clone();
-        // Monochrome art still needs meaningful chroma movement for HDMI
-        // samplers. Preserve the extracted anchor and add harmonious hues.
-        float anchor=result[0];
-        for(float shift:new float[]{-56f, 57f, 145f, -130f}){
-            if(n>=3)break;
-            float candidate=wrap(anchor+shift);
-            if(separated(result,n,candidate,39f))result[n++]=candidate;
+        if(n==0){
+            // An actual grayscale cover has no hue. Render a restrained
+            // neutral wash rather than inventing a rainbow for that album.
+            for(int pixel:pixels)if((pixel>>>24)>=128)return new float[]{-1f};
+            return FALLBACK.clone();
         }
-        float[] sorted=Arrays.copyOf(result,n);
-        Arrays.sort(sorted);
-        return sorted;
+        // Never invent contrasting colors for monochrome artwork.
+        // Keep the dominant swatch first, and let brightness supply contrast.
+        return Arrays.copyOf(result,n);
     }
 
     private static boolean separated(float[] colors,int count,float hue,float min) {

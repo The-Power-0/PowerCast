@@ -51,6 +51,11 @@ public final class VisualizerPacerTest {
         check(stable.observe(true,2,0,0)==15,"second fault reduces workload further");
         for(int i=0;i<30;i++)stable.observe(true,2,0,0);
         check(stable.cap()==30,"recovery respects stability ceiling");
+        PlaybackGuard party=new PlaybackGuard(60,30);
+        check(party.observe(true,0,0,0)==30,"Party starts at proven cap");
+        for(int i=0;i<14;i++)check(party.observe(true,0,0,0)==30,"no premature high refresh");
+        check(party.observe(true,0,0,0)==60,"healthy audio earns 60 Hz");
+        check(party.observe(true,1,0,0)==30,"audio fault immediately restores proven cap");
         VisualizerPacer safe=new VisualizerPacer(0,60,30);
         check(safe.rate()==30,"auto respects ceiling");
         VisualizerPacer manual=new VisualizerPacer(60,60);

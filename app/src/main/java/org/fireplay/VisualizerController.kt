@@ -18,8 +18,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
 
     fun configure(enabled: Boolean, fps: Int, analysis: Int, autoSync: Boolean, offsetMs: Int, displayHz: Float, intelligent: Boolean) {
         if (!enabled) { stop(); return }
-        // The composited Vinyl disc is inexpensive and always uses the display cap.
-        val rate = if (fps == 0) 0 else fps.coerceIn(15, 30)
+        // Only the simplified Party renderer earns a higher ceiling.
+        val rate = if (fps == 0) 0 else fps.coerceIn(15, if(analysis==3) 60 else 30)
         val existing = session
         if (existing != null && existing.rate == rate && existing.analysis == analysis &&
             existing.autoSync == autoSync && existing.offsetMs == offsetMs && existing.displayHz == displayHz && existing.intelligent == intelligent) return
@@ -45,7 +45,9 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private lateinit var worker: Handler
         private val alive = AtomicBoolean(true)
         private val choreographer = Choreographer.getInstance()
-        private val pacer = VisualizerPacer(rate, displayHz, 30)
+        private val ceiling = if(analysis==3) 60 else 30
+        private val pacer = VisualizerPacer(rate, displayHz, ceiling)
+        init { pacer.setPlaybackCap(30) }
         @Volatile private var effectiveRate = minOf(30, pacer.rate())
         fun targetRate() = effectiveRate
         private val work = FloatArray(VisualizerDynamics.VALUES)
@@ -56,7 +58,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private val timingPair = LongArray(2)
         private val beatPair = LongArray(6)
         private var nextAnalysis = 0L
-        private val playbackGuard = PlaybackGuard(30)
+        private val playbackGuard = PlaybackGuard(ceiling,30)
         @Volatile private var playbackCap = 30
         private var nextHealthCheck = 0L
         private var beatAt = -1L
@@ -84,7 +86,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         @Volatile private var deliveredCount = 0L
         @Volatile private var latestRms = 0f
         @Volatile private var recent = false
-        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis · PCM accents: $beatCount\nParty engine: ${if (intelligent) "Adaptive PCM" else "Legacy"} · BPM: $bpm · confidence: ${confidence/10}%\nAnalysis queue overruns: ${MainActivity.nativeVisualizerOverruns()} · Playback protection: ${if(playbackCap<30) "$playbackCap FPS cap" else "normal"}"
+        fun diagnostics() = "Captured: $capturedCount · Delivered: $deliveredCount\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Analysis: $analysis · PCM accents: $beatCount\nParty engine: ${if (intelligent) "Adaptive PCM" else "Legacy"} · BPM: $bpm · confidence: ${confidence/10}%\nAnalysis queue overruns: ${MainActivity.nativeVisualizerOverruns()} · Playback protection: ${if(playbackCap<ceiling) "$playbackCap FPS cap" else "normal"}"
         private val frame = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!alive.get() || session !== this@Session) return
@@ -151,7 +153,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 if (start >= nextHealthCheck) {
                     nextHealthCheck = start + 1000L
                     val stats = MainActivity.nativeAudioStats()
-                    if (stats.size == 11) playbackCap = minOf(30, playbackGuard.observe(
+                    if (stats.size == 11) playbackCap = minOf(ceiling, playbackGuard.observe(
                         stats[0] == 2L, stats[1], stats[3], stats[5]))
                 }
                 // Party drains PCM beat events at 60Hz independently of its

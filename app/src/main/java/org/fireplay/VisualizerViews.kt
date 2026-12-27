@@ -67,36 +67,21 @@ class AmbientVisualizerView(context: Context, attrs: AttributeSet?) : View(conte
     }
 }
 
-/** Hi-Fi Showcase: one continuous, edge-confined fluid shape. A single
- * artwork-derived sweep shader flows around all four sides, while the 24
- * actual spectral bands determine the mirrored contours. Reuse all drawing
- * objects; no frame bitmaps, blur passes, per-frame shader creation or center fills. */
+/** Album-derived light fields. Four broad, soft gradients illuminate the
+ * actual HDMI sampling edges; no paths, thin rays, ladders, offscreen layers
+ * or per-frame shader allocation. The album artwork and text stay untouched. */
 class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint()
     private val hsv = floatArrayOf(0f, .92f, .85f)
     private val signal = PartySignal()
     private val hosting = PartyEngine()
+    private val lighting = PartyLighting()
     private val fallbackHues = PartyPalette.fromPixels(null)
     private var artworkColors = true
     private var lastArtworkHues: FloatArray? = null
-    private val wide = Path()
-    private val core = Path()
-    private val rotation = Matrix()
-    private val stagePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stageMatrix = Matrix()
-    private val stageMeterLines = FloatArray(24*4*2)
-    private val stageRayLines = FloatArray(16*4)
-    private val stageRect = RectF()
-    private var stageGlow: RadialGradient? = null
-    private var stageAccent = Color.RED
-    private var wave = 1f
-    private var waveAt = -1L
-    private val stops = IntArray(49)
     private var hues = fallbackHues
-    private var gradient: SweepGradient? = null
-    private var beatGradient: LinearGradient? = null
-    private val accentShaders = arrayOfNulls<LinearGradient>(24)
-    private var beatHue = Float.NaN
+    private var fields = emptyArray<LinearGradient>()
+    private val blendSteps = 12
     private var t = 0f
     private var brightness = .75f
     private var saturation = .92f
@@ -106,10 +91,12 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         val next = if (artworkColors) artworkHues ?: fallbackHues else fallbackHues
         val b=(brightness/100f).coerceIn(0f,1f)
         val s=(.72f+.24f*saturation/100f).coerceIn(.72f,1f)
-        if (!hues.contentEquals(next) || this.brightness!=b || this.saturation!=s || gradient==null) {
+        if (!hues.contentEquals(next) || this.brightness!=b || this.saturation!=s || fields.isEmpty()) {
+            val paletteChanged=!hues.contentEquals(next)
             hues=next
             this.brightness=b
             this.saturation=s
+            if(paletteChanged) lighting.reset(signal.colors.beats())
             rebuildShader()
         }
         invalidate()
@@ -118,48 +105,26 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
         t=VisualizerGeometry.partyRing(w,h).toFloat()
-        rebuildShader()
     }
 
     private fun rebuildShader() {
-        if(width<=0 || height<=0)return
-        // Interpolate in hue, not RGB, keeping strong chroma across the ring.
-        // The last stop equals the first, so the moving gradient has no seam.
         hsv[1]=saturation; hsv[2]=brightness
-        for(i in stops.indices) {
-            hsv[0]=PartyPalette.hueAt(hues,i.toFloat()/(stops.size-1))
-            stops[i]=Color.HSVToColor(hsv)
+        // Normalized edge shader: strong color covers a substantial portion of
+        // the rim, followed by a gradual inner fade. Cache once per art/settings.
+        fields=Array(hues.size*blendSteps){i->
+            val a=hues[i/blendSteps]
+            val b=hues[(i/blendSteps+1)%hues.size]
+            val amount=(i%blendSteps).toFloat()/blendSteps
+            val delta=(b-a+540f)%360f-180f
+            hsv[0]=if(a<0f) 0f else PartyPalette.wrap(a+delta*amount)
+            hsv[1]=if(a<0f) .06f else saturation
+            hsv[2]=if(a<0f) brightness*.55f else brightness
+            val color=Color.HSVToColor(hsv)
+            val rgb=color and 0x00ffffff
+            LinearGradient(0f,0f,0f,1f,
+                intArrayOf(color,color,rgb or 0x99000000.toInt(),rgb or 0x22000000,rgb),
+                floatArrayOf(0f,.27f,.54f,.82f,1f),Shader.TileMode.CLAMP)
         }
-        stops[stops.lastIndex]=stops[0]
-        gradient=SweepGradient(width*.5f,height*.5f,stops,null)
-        // Cache one atmospheric wash. Center stays dark and the brightest
-        // response is actually at the perimeter for HDMI light samplers.
-        val tint=stops[stops.size/3]
-        stageGlow=RadialGradient(0f,0f,1f,
-            intArrayOf(Color.TRANSPARENT,Color.TRANSPARENT,
-                (tint and 0x00ffffff) or 0x32000000,
-                (tint and 0x00ffffff) or 0xa0000000.toInt()),
-            floatArrayOf(0f,.36f,.78f,1f),Shader.TileMode.CLAMP)
-        stageMatrix.setScale(width*.72f,height*.80f)
-        stageMatrix.postTranslate(width*.5f,height*.5f)
-        stageGlow?.setLocalMatrix(stageMatrix)
-        // Cache by 15-degree hue steps. Changing colors during a drum roll
-        // only swaps a reference, not a stream of native gradient objects.
-        val positions=floatArrayOf(0f,.047f,.15f,.85f,.953f,1f)
-        for(i in accentShaders.indices){
-            hsv[0]=i*360f/accentShaders.size
-            val opaque=Color.HSVToColor(hsv)
-            val clear=opaque and 0x00ffffff
-            accentShaders[i]=LinearGradient(0f,0f,0f,height.toFloat(),
-                intArrayOf(opaque,opaque,clear,clear,opaque,opaque),positions,Shader.TileMode.CLAMP)
-        }
-        rebuildBeatShader()
-    }
-
-    private fun rebuildBeatShader() {
-        if(height<=0 || !beatHue.isFinite()){beatGradient=null;return}
-        val index=((PartyPalette.wrap(beatHue)+7.5f)/15f).toInt()%accentShaders.size
-        beatGradient=accentShaders[index]
     }
 
     fun configureParty(atmosphere: PartyEngine.Atmosphere, intensity: Int, rotation: Boolean,
@@ -169,7 +134,8 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
             artworkColors = artwork
             val next = if (artwork) lastArtworkHues ?: fallbackHues else fallbackHues
             if (!hues.contentEquals(next)) {
-                hues = next
+                hues=next
+                lighting.reset(signal.colors.beats())
                 rebuildShader()
             }
         }
@@ -178,171 +144,45 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
 
     fun partyStatus(): String = hosting.look().name.lowercase().replaceFirstChar { it.uppercase() }
 
-    fun reset() { hosting.reset();signal.reset();beatHue=Float.NaN;beatGradient=null;wave=1f;waveAt=-1L;invalidate() }
+    fun reset() { hosting.reset();signal.reset();lighting.reset();invalidate() }
 
     fun frame(samples: FloatArray, receiving: Boolean, time: Long, beatAt: Long, minorAt: Long, holdMs: Int) {
-        val prior=signal.colors.beats()
-        val angle=signal.colors.angle()
         hosting.update(samples,receiving,time,beatAt)
         signal.updateEvents(samples,receiving,time,hosting.gain,beatAt,minorAt,holdMs,hosting.motion)
-        if(signal.colors.beats()!=prior){
-            beatHue=PartyPalette.beatAccent(hues,angle,beatHue)
-            rebuildBeatShader()
-            hsv[0]=beatHue;hsv[1]=saturation;hsv[2]=brightness
-            stageAccent=Color.HSVToColor(hsv)
-            waveAt=time
-        }
-        // The colored pulse travels inward only on a real accepted accent;
-        // no invented beat clock. A new hit restarts the bounded envelope.
-        wave=if(waveAt>=0)((time-waveAt)/420f).coerceIn(0f,1f) else 1f
+        lighting.update(signal,hosting,time,hues.size)
         invalidate()
     }
 
-    // A winding hole in a screen-covering outer rectangle makes one seamless
-    // perimeter. All inner control points are bounded to the shared safe
-    // edge zone. No separate corner rectangles or disconnected side bars.
-    private fun rim(path: Path, w: Float, h: Float, scale: Float) {
-        val b=VisualizerGeometry.partyBase(t)
-        val top=b+(VisualizerGeometry.partyBeatDepth(t,signal.snarePulse)-b)*scale*hosting.horizontalShape
-        val bottom=b+(VisualizerGeometry.partyBeatDepth(t,signal.kickPulse)-b)*scale*hosting.horizontalShape
-        fun sideDepth(index: Int): Float {
-            val fluid=VisualizerGeometry.partyProfileWidth(t,signal.levels,index)
-            val direct=VisualizerGeometry.partySideWidth(t,signal.levels[index])
-            val detail=fluid+(direct-fluid)*hosting.meterDetail
-            val wash=VisualizerGeometry.partySideWidth(t,signal.energy*.65f)
-            return b+((detail+(wash-detail)*hosting.haloMix)-b)*scale*hosting.sideShape
-        }
-        path.rewind()
-        path.fillType=Path.FillType.EVEN_ODD
-        path.addRect(0f,0f,w,h,Path.Direction.CW)
-        path.moveTo(b,b)
-        path.cubicTo(w*.27f,b,w*.34f,top,w*.5f,top)
-        path.cubicTo(w*.66f,top,w*.73f,b,w-b,b)
-        val bands=PartySignal.SIDE_BANDS
-        val span=(h-2*b)/bands
-        var x=w-b; var y=b
-        // Right spectrum: treble at top, bass at bottom. Controlled cubic
-        // segments cannot overshoot the endpoints or the safe perimeter.
-        for(i in 0 until bands) {
-            val depth=sideDepth(bands-1-i)
-            val nx=w-depth; val ny=b+(i+.5f)*span
-            val mid=(y+ny)*.5f
-            path.cubicTo(x,mid,nx,mid,nx,ny)
-            x=nx; y=ny
-        }
-        var mid=(y+h-b)*.5f
-        path.cubicTo(x,mid,w-b,mid,w-b,h-b)
-        path.cubicTo(w*.73f,h-b,w*.66f,h-bottom,w*.5f,h-bottom)
-        path.cubicTo(w*.34f,h-bottom,w*.27f,h-b,b,h-b)
-        x=b; y=h-b
-        // Left spectrum is the exact geometry mirror, but the global sweep
-        // shader carries colors around the complete loop without a seam.
-        for(i in 0 until bands) {
-            val depth=sideDepth(i)
-            val nx=depth; val ny=h-b-(i+.5f)*span
-            mid=(y+ny)*.5f
-            path.cubicTo(x,mid,nx,mid,nx,ny)
-            x=nx; y=ny
-        }
-        mid=(y+b)*.5f
-        path.cubicTo(x,mid,b,mid,b,b)
-        path.close()
-    }
-
-    /** Hype stage lighting: fixed-storage spectrum ladders, moving edge
-     * beams and a traveling, colored bass contour. No textures, particles,
-     * shader creation or full-screen white flashing on a frame. */
-    private fun drawStage(c: Canvas,w: Float,h: Float,shader: SweepGradient) {
-        val power=hosting.stage*signal.activity
-        if(power<.005f)return
-        val glow=stageGlow
-        if(glow!=null){
-            stagePaint.shader=glow
-            stagePaint.style=Paint.Style.FILL
-            stagePaint.alpha=(power*(84f+signal.energy*76f)).toInt().coerceIn(0,160)
-            c.drawRect(0f,0f,w,h,stagePaint)
-        }
-        stagePaint.shader=shader
-        stagePaint.style=Paint.Style.STROKE
-        stagePaint.strokeCap=Paint.Cap.ROUND
-        // Symmetric 24-band energy ladders along the HDMI top/bottom edges.
-        // Bass near the center; treble toward the corners. Real per-band
-        // PCM determines height; the kick and snare drive distinct edges.
-        val span=w*.86f/24f
-        for(i in 0 until 24){
-            val band=if(i<12)23-i*2 else (i-12)*2
-            val level=signal.levels[band.coerceIn(0,23)]
-            val x=w*.07f+(i+.5f)*span
-            val extent=t*(.18f+.90f*level)
-            val top=extent+t*.33f*signal.snarePulse
-            val bottom=extent+t*.52f*signal.kickPulse
-            val k=i*8
-            stageMeterLines[k]=x;stageMeterLines[k+1]=t*.035f
-            stageMeterLines[k+2]=x;stageMeterLines[k+3]=top
-            stageMeterLines[k+4]=x;stageMeterLines[k+5]=h-t*.035f
-            stageMeterLines[k+6]=x;stageMeterLines[k+7]=h-bottom
-        }
-        stagePaint.strokeWidth=(span*.62f).coerceAtLeast(2f)
-        stagePaint.alpha=(power*160).toInt()
-        c.drawLines(stageMeterLines,stagePaint)
-        stagePaint.strokeWidth=(span*.18f).coerceAtLeast(1f)
-        stagePaint.alpha=(power*225).toInt()
-        c.drawLines(stageMeterLines,stagePaint)
-        // Narrow colored beams sweep from the corners across the outer
-        // screen, never a flashing white rectangle or an opaque text cover.
-        val drift=signal.colors.angle()/360f
-        for(i in 0 until 16){
-            val right=i>=8
-            val local=i%8
-            val x=if(right)w else 0f
-            val base=h*(.10f+.80f*local/7f)
-            val spread=(.045f+.065f*signal.levels[local*3]+.025f*sin((drift+local*.1f)*6.283f))
-            val k=i*4
-            stageRayLines[k]=x;stageRayLines[k+1]=base
-            stageRayLines[k+2]=if(right)w-w*spread else w*spread
-            stageRayLines[k+3]=base+(h*.07f*(if(local%2==0)1f else -1f))*(.35f+signal.kickPulse)
-        }
-        stagePaint.strokeWidth=(t*.095f).coerceAtLeast(1f)
-        stagePaint.alpha=(power*(60f+signal.energy*70f)).toInt()
-        c.drawLines(stageRayLines,stagePaint)
-        if(wave<1f){
-            val fade=(1f-wave)*(1f-wave)
-            val inset=t*(.12f+wave*.93f)
-            stageRect.set(inset,inset,w-inset,h-inset)
-            stagePaint.shader=null
-            stagePaint.color=stageAccent
-            stagePaint.strokeWidth=t*(.10f+.14f*signal.kickPulse)
-            stagePaint.alpha=(power*fade*210f).toInt().coerceIn(0,210)
-            c.drawRoundRect(stageRect,t*.25f,t*.25f,stagePaint)
-        }
-        stagePaint.style=Paint.Style.FILL;stagePaint.shader=null;stagePaint.alpha=255
+    private fun edge(c: Canvas, side: Int, x: Float, y: Float, angle: Float,
+                     length: Float, depth: Float, alpha: Int) {
+        if (length<=0f || depth<=0f || alpha<=0) return
+        val count=hues.size
+        val a=lighting.swatch(side,count)
+        val step=(lighting.blend()*blendSteps+.5f).toInt()
+        val index=(a*blendSteps+step)%fields.size
+        val restore=c.save()
+        c.translate(x,y)
+        if(angle!=0f)c.rotate(angle)
+        c.scale(length,depth)
+        paint.shader=fields[index]
+        paint.alpha=alpha
+        c.drawRect(0f,0f,1f,1f,paint)
+        c.restoreToCount(restore)
     }
 
     override fun onDraw(c: Canvas) {
         c.drawColor(Color.BLACK)
-        val shader=gradient ?: return
-        if(t<=0f)return
-        val w=width.toFloat(); val h=height.toFloat()
-        rotation.setRotate(signal.colors.angle(),w*.5f,h*.5f)
-        shader.setLocalMatrix(rotation)
-        paint.shader=shader
-        // Bright solid outer rail for HDMI sampling; a softer inner liquid
-        // contour adds depth without tinting the artwork or the black center.
-        val light=maxOf(.18f+.82f*signal.activity,signal.chromaPulse*.96f)*hosting.light
-        rim(wide,w,h,1f)
-        paint.alpha=(light*142).toInt().coerceIn(0,255)
-        c.drawPath(wide,paint)
-        rim(core,w,h,.69f)
-        paint.alpha=(light*255).toInt().coerceIn(0,255)
-        c.drawPath(core,paint)
-        val flash=beatGradient
-        if(flash!=null && signal.chromaPulse>.001f){
-            paint.shader=flash
-            paint.alpha=(light*signal.chromaPulse*hosting.chroma*(.65f+.35f*signal.accentStrength)*255).toInt().coerceIn(0,255)
-            c.drawPath(wide,paint)
-        }
-        paint.alpha=255; paint.shader=null
-        drawStage(c,w,h,shader)
+        if(t<=0f || fields.isEmpty()) return
+        val w=width.toFloat();val h=height.toFloat()
+        val strength=lighting.level
+        val alpha=(strength*255f).toInt().coerceIn(0,255)
+        // Depth stays within the existing artwork/text safe zone. The four
+        // corners naturally blend adjacent soft fields rather than drawing lines.
+        edge(c,0,0f,0f,0f,w,t*lighting.top,alpha)
+        edge(c,1,w,0f,90f,h,t*lighting.right,alpha)
+        edge(c,2,w,h,180f,w,t*lighting.bottom,alpha)
+        edge(c,3,0f,h,270f,h,t*lighting.left,alpha)
+        paint.shader=null;paint.alpha=255
     }
 }
 

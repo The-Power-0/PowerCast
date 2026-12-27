@@ -43,11 +43,11 @@ public final class PartyVinylTest {
         }
         Arrays.fill(pixels,0xffa90000);
         float[] mono=PartyPalette.fromPixels(pixels);
-        check(mono.length>=3,"coherent monochrome expansion");
+        check(mono.length==1,"monochrome stays faithful to artwork");
         boolean red=false;for(float h:mono)if(hueDistance(h,0)<1)red=true;
         check(red,"monochrome artwork anchor kept");
         Arrays.fill(pixels,0xffeeeeee);
-        check(PartyPalette.fromPixels(pixels).length>=3,"neutral artwork fallback");
+        check(PartyPalette.fromPixels(pixels)[0]==-1f,"neutral artwork retains neutral lighting");
 
         for (int[] dim : new int[][]{{1280,720},{1920,1080},{3840,2160},{720,1280},{4,4}}) {
             int w=dim[0], h=dim[1], t=VisualizerGeometry.partyRing(w,h);

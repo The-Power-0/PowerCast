@@ -1,5 +1,12 @@
 # PowerCast changelog
 
+## [0.12.1-beta] — 2026-12-27
+
+- Replace thin side beams, spectrum ladders and overlapping moving outlines with broad, soft-edge album-color lighting fields. Kick and snare accents expand and brighten the real HDMI sampling edges while the center stays dark.
+- Cycle only extracted artwork swatches on real PCM accents with eased transitions; monochrome art remains one hue, neutral art gets a restrained neutral wash, missing art uses the fallback.
+- Simplify Party rendering to four cached gradient quads per frame; start at 30 FPS and unlock 60 on healthy audio, with immediate 30/24/15 fallback and bounded native analysis unchanged.
+- Extend host coverage for palette fidelity, beat contrast, safe edge bounds, palette wrap and playback-first high-refresh behavior. Physical Fire TV and Govee testing remain pending.
+
 ## [0.12.0-beta] — 2026-12-27
 
 - Replace nested settings lists with a full-screen TV control center: persistent category rail, explicit D-pad focus, inline left/right settings, and direct access to all Party, Display, Audio, Receiver, Playback and Diagnostics options.

@@ -1,6 +1,7 @@
-# PowerCast 0.12.0-beta — Hype Stage & TV Control Center
+# PowerCast 0.12.1-beta — Album Lightshow
 
-- Hype mode now adds actual PCM-driven spectrum ladders, saturated color beams, distinct kick and snare expansion, a traveling real-accent outline, and a subtle atmospheric color wash. Social and Lounge remain restrained. No full-screen white strobe.
-- Completely redesigned TV settings: one full-screen category rail with Party, Display, Audio, Receiver, Playback, and Diagnostics. Adjust values directly with Left/Right; Up/Down moves focus; Back returns to categories or closes. No nested lists for routine controls.
-- Preserve all existing settings and the Adaptive PCM analyzer, audio buffers, signing identity, and playback-first rendering policy.
-- Host tests include stage isolation, bounded values, zero visual intensity and long-session simulation. Physical Fire TV navigation, actual HDMI light response and performance still need validation.
+- Replace string-like beams, spectrum ladders and sharp traveling contours with four broad, soft-edged color fields that preserve the Hi-Fi Showcase center.
+- Real PCM kick/snare accents brighten and expand the edges for HDMI/Govee sampling and smoothly advance through colors extracted from the album cover. Monochrome covers use their own hue; neutral covers use restrained neutral lighting. No invented beat clock or full-screen white strobe.
+- Four cached gradient draws per frame, with Party starting at 30 FPS and earning up to 60 FPS on healthy audio. Audio faults lower the cap to 30/24/15; existing buffering, analysis budgets and signing identity are unchanged.
+- Existing user settings are preserved. The Govee hold remains adjustable; new installations default to 120 ms.
+- Physical Fire TV smoothness, HDMI response and sustained playback require validation on actual hardware.

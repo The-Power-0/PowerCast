@@ -35,7 +35,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 **[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Current beta:** `0.12.0-beta` (versionCode 1200), featuring Party Engine with Lounge, Social, Hype and energy-adaptive Auto atmospheres, smoothly rotating perimeter looks, and a rewritten low-overhead PCM analyzer. The resilient playback buffer, package identity and existing signing key are preserved. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current beta:** `0.12.1-beta` (versionCode 1201), featuring Party Engine with Lounge, Social, Hype and energy-adaptive Auto atmospheres, smoothly rotating perimeter looks, and a rewritten low-overhead PCM analyzer. The resilient playback buffer, package identity and existing signing key are preserved. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -44,7 +44,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 | Build | Purpose |
 | --- | --- |
-| **Official release** | `PowerCast-v0.12.0-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
+| **Official release** | `PowerCast-v0.12.1-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
 | **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
 
 Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
@@ -93,7 +93,7 @@ Open **Settings → Visualization** using the TV remote. Classic preserves the 0
 | Vinyl | Turntable with a composited rotating record and album-art label, fixed reflections, metal platter and progress-driven tonearm; independent display-clock acceleration to 33⅓ RPM and coast-down |
 | Spectrum | 24 gradient frequency bars with peak hold, soft reflections and track information |
 | Night | Compact, low-brightness artwork and metadata, no animation |
-| Party | Hi-Fi Showcase: continuous artwork-color fluid perimeter, mirrored 24-band side contours, synchronized top/bottom chromatic pulses; black center with large album artwork and track details |
+| Party | Hi-Fi Showcase: four soft album-color lighting fields, real kick/snare-driven color and brightness changes; black center with large album artwork and track details |
 
 ### Party Engine — hosting controls
 
@@ -101,19 +101,19 @@ Open the TV **Settings → Party** page and turn Party Mode on (or choose Party 
 
 - **Lounge:** subdued movement and accents for dinner or conversation.
 - **Social (default):** balanced color and percussion response for gatherings.
-- **Hype:** a stage-lighting layer with real PCM spectrum ladders along the horizontal edges, distinct kick/snare height, moving side beams, a colored traveling accent contour and an artwork-color atmospheric wash. The center remains dark; no full-screen white strobe. Social and Lounge do not draw the stage layer.
+- **Hype:** broad, smooth album-color gradients around all four HDMI edges, with stronger kick/snare-driven brightness and depth, and eased transitions between actual artwork hues. No side strings, ladders or flashing white screen. Social and Lounge use restrained energy.
 - **Auto:** smoothly adapts to sustained PCM energy and observed onset density over several seconds. No predicted beat flashes.
 - **Visual intensity:** 0–100%; separate from audio volume and the other visualization modes.
 - **Automatic look rotation:** smoothly morphs between Fluid perimeter, Spectrum emphasis and Soft halo after 45 seconds of audible playback; turn it off to select a fixed look. Rotation pauses during silence.
 - **Album artwork colors:** on by default; turn off for the coordinated built-in palette.
 
-Party Mode keeps the large cover and track details in the black center while the HDMI-safe outer rim reacts to the music. Strong kick/snare accents drive the bottom/top contour, while hats add detail at the upper sides. Three looks share one PCM analyzer and two bounded path layers; switching does not reinitialize playback or start a second renderer. Existing Govee color hold (60–180 ms) and output-clock timing trim remain available. No additional RGB lights or Home Assistant are required.
+Party Mode keeps the large cover and track details in the black center while the HDMI-safe outer rim reacts to the music. Strong kick/snare accents drive the bottom/top lighting depth and all four edges brighten and shift to the next genuine artwork swatch. Three looks vary the broad field depths using one PCM analyzer and four cached gradient draws; switching does not reinitialize playback or start a second renderer. Existing Govee color hold (60–180 ms) and output-clock timing trim remain available. No additional RGB lights or Home Assistant are required.
 
 ### Adaptive PCM analysis (0.11.0)
 
 A single packed 2048-point stereo FFT at 44.1 kHz, 768-sample hop, preserves opposite-phase stereo and full-band information. The new fixed-storage analyzer fuses log-band positive spectral flux, a local-frequency maximum to suppress moving-tone/vibrato artifacts, adaptive novelty statistics, and physical kick/snare/hat energy/rise gates. A confidence-scored interval tracker estimates tempo without inventing rhythmic events. Display AGC is separated from raw onset measurements. FFT-bin power is reused across bands; the hot path avoids per-bin square roots/logarithms and no longer invokes the previous aubio detector. Full inaudible windows skip the FFT. Time-stamped events retain the estimated output presentation clock.
 
-**Settings → Audio → Party analysis** selects Adaptive PCM (new default) or the retained low-cost Legacy detector. The 30 FPS playback-first cap, 24/15 FPS pressure protection, 3 ms/four-hop analysis budget and bounded queue remain. The worker discards stale analysis rather than delaying audio. Silence settles the renderer. Diagnostics show hosting profile, look, BPM, confidence, overruns and render cap. External HDMI/Govee latency and actual Fire TV sustained rendering require device testing.
+**Settings → Audio → Party analysis** selects Adaptive PCM (new default) or the retained low-cost Legacy detector. Party starts at 30 FPS and may reach 60 FPS after sustained healthy audio; other modes stay capped at 30. The 30/24/15 FPS pressure protection, 3 ms/four-hop analysis budget and bounded queue remain. The worker discards stale analysis rather than delaying audio. Silence settles the renderer. Diagnostics show hosting profile, look, BPM, confidence, overruns and render cap. External HDMI/Govee latency and actual Fire TV sustained rendering require device testing.
 
 **Research and credits:** the local-frequency maximum concept is based on Sebastian Böck and Gerhard Widmer, *Maximum Filter Vibrato Suppression for Onset Detection*, DAFx-13 (2013), as described in [librosa's SuperFlux example](https://librosa.org/doc-playground/latest/auto_examples/plot_superflux.html). Combining spectral-flux and energy novelty follows the approach discussed in the [Essentia onset detection tutorial](https://essentia.upf.edu/tutorial_rhythm_onsetdetection.html). PowerCast's compact detector is original C++ rather than a port of these libraries. Prior [aubio-ledfx](third_party/aubio-ledfx/) and PFFFT source, revision and license notices are retained for historical attribution; the new analysis hot path does not call them.
 

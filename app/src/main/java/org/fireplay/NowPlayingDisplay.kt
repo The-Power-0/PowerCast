@@ -59,9 +59,9 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var mode = Mode.values().firstOrNull { it.name == prefs.getString("visualizer_mode", "CLASSIC") }
         ?: Mode.CLASSIC
     private var lastNonParty = Mode.values().firstOrNull { !it.equals(Mode.PARTY) && it.name == prefs.getString("hosting_previous_mode", "CLASSIC") } ?: Mode.CLASSIC
-    private val frameRates = intArrayOf(0,15,24,30)
+    private val frameRates = intArrayOf(0,15,24,30,60)
     private var fps = prefs.getInt("visualizer_fps", 0).let { if (it in frameRates) it else 0 }
-    private fun rateLabel(rate: Int) = if (rate == 0) "Auto (playback-first, up to 30 FPS)" else "$rate FPS"
+    private fun rateLabel(rate: Int) = if (rate == 0) "Auto (Party up to 60 FPS)" else "$rate FPS"
     private var intensity = prefs.getInt("visualizer_intensity", 100).coerceIn(25,150)
     private var autoSync = prefs.getBoolean("visualizer_auto_sync", true)
     // The new fixed-storage analyzer is the default for this update;
@@ -85,7 +85,7 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var partyRotation = prefs.getBoolean("hosting_rotation",true)
     private var partyArtwork = prefs.getBoolean("hosting_artwork",true)
     private fun atmosphereLabel() = partyAtmosphere.name.lowercase().replaceFirstChar { it.uppercase() }
-    private var goveeHold = prefs.getInt("party_govee_hold", 90).coerceIn(60,180)
+    private var goveeHold = prefs.getInt("party_govee_hold", 120).coerceIn(60,180)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
     private val visualizer = VisualizerController { samples, receiving, time, frameNanos, beatAt, minorAt ->
@@ -529,7 +529,7 @@ class NowPlayingDisplay(private val activity: Activity) {
             .setNegativeButton("Cancel",null).setPositiveButton("Reset") { _,_ ->
                 stopVisualizer()
                 mode=Mode.CLASSIC;lastNonParty=Mode.CLASSIC;fps=0;intensity=100
-                autoSync=true;syncOffset=0;intelligentParty=true;goveeHold=90
+                autoSync=true;syncOffset=0;intelligentParty=true;goveeHold=120
                 style=0;brightness=75;saturation=100
                 partyAtmosphere=PartyEngine.Atmosphere.SOCIAL;partyLook=PartyEngine.Look.FLUID
                 partyIntensity=100;partyRotation=true;partyArtwork=true
@@ -561,7 +561,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                     toggleRow("Album artwork colors","Use the cover palette instead of the built-in color palette.",{partyArtwork}){
                         partyArtwork=!partyArtwork;applySettings()
                     },
-                    intRow("Govee color hold","How long the saturated beat accent holds for HDMI lighting.",{intArrayOf(60,90,120,150,180)},{goveeHold},{"$it ms"}){
+                    intRow("Govee color hold","How long the album-color beat accent stays bright for HDMI lighting.",{intArrayOf(60,90,120,150,180)},{goveeHold},{"$it ms"}){
                         goveeHold=it;applySettings()
                     }
                 )
@@ -573,7 +573,7 @@ class NowPlayingDisplay(private val activity: Activity) {
                     intRow("Brightness","Caps the visual color brightness.",{intArrayOf(25,50,75,100)},{brightness},::percent){brightness=it;applySettings()},
                     intRow("Saturation","Controls the strength of the colors.",{intArrayOf(0,70,100,130)},{saturation},::percent){saturation=it;applySettings()},
                     intRow("Standard reactivity","Applies to non-Party visualizers.",{intArrayOf(25,50,100,150)},{intensity},::percent){intensity=it;applySettings()},
-                    intRow("Frame rate","Audio-first protection may temporarily lower this target.",{frameRates},{fps},{if(it==0)"Auto" else "$it FPS"}){fps=it;applySettings()},
+                    intRow("Frame rate","Party can reach 60 FPS when audio is healthy; other looks remain capped at 30.",{frameRates},{fps},{if(it==0)"Auto" else "$it FPS"}){fps=it;applySettings()},
                     toggleRow("Minimal interface","Hide secondary playback details.",{minimal}){minimal=!minimal;applySettings()},
                     toggleRow("Transitions","Fade artwork and background changes.",{transitions}){transitions=!transitions;applySettings()},
                     PowerCastSettings.Row("Reset display defaults","Restore display and Party preferences.",{"Reset"},action={resetDisplay()})

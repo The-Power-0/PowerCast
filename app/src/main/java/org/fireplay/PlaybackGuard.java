@@ -7,7 +7,9 @@ public final class PlaybackGuard {
     private int cap, healthy=0;
     private final int ceiling;
     public PlaybackGuard(){this(60);}
-    public PlaybackGuard(int max){ceiling=Math.max(15,Math.min(60,max));cap=ceiling;}
+    public PlaybackGuard(int max){this(max,max);}
+    // Party starts at its proven 30 FPS rate and earns the 60 FPS ceiling.
+    public PlaybackGuard(int max,int initial){ceiling=Math.max(15,Math.min(60,max));cap=Math.max(15,Math.min(ceiling,initial));}
     private long xruns=-1, drops=-1, errors=-1;
     public int cap(){return cap;}
     public void rebase(){xruns=drops=errors=-1;healthy=0;}
@@ -22,7 +24,7 @@ public final class PlaybackGuard {
             healthy=0;
             cap=cap>30?30:cap>24?24:15;
         }else if(cap<ceiling && ++healthy>=15){
-            cap=Math.min(ceiling,cap<24?24:cap<30?30:cap<45?45:60);
+            cap=Math.min(ceiling,cap<24?24:cap<30?30:60);
             healthy=0;
         }
         return cap;
