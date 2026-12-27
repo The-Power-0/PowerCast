@@ -10,7 +10,7 @@
 #include <thread>
 
 namespace {
-constexpr int Rate=44100, Hop=768;
+constexpr int Rate=44100, Hop=512;
 void consume(uint64_t &snapshots,uint64_t &events){
     float values[PC_VIS_VALUES];int64_t timing[2],details[4];
     if(powercast_visualizer_read(values,PC_VIS_PARTY,timing)){
@@ -43,6 +43,46 @@ int main(){
     for(int i=0;i<4;++i)powercast_visualizer_pump();
     assert(powercast_visualizer_read(levels,PC_VIS_PARTY,timing));
     assert(timing[0]==10000+18*7-23);
+
+    // A real burst of eight 512-frame hops must preserve *every* FFT
+    // snapshot, not just the last result produced by each worker tick.
+    powercast_visualizer_reset();
+    std::array<int16_t,8*Hop*2> burst{};
+    for(size_t i=0;i<burst.size();++i)burst[i]=int16_t((i%97)*66-3000);
+    const int64_t tail=30000;
+    powercast_visualizer_push(burst.data(),8*Hop,tail,tail+700);
+    float batch[8*PC_VIS_VALUES];int64_t times[16];
+    int captured=0;int64_t previous=-1;
+    for(int p=0;p<4;p++){
+        powercast_visualizer_pump();
+        int n=powercast_visualizer_read_party_batch(batch,times,8);
+        for(int i=0;i<n;i++){
+            const int64_t at=times[i*2];
+            if(previous>=0)assert(at-previous>=11&&at-previous<=12);
+            assert(times[i*2+1]-at==700);
+            for(int k=0;k<PC_VIS_VALUES;k++)assert(std::isfinite(batch[i*PC_VIS_VALUES+k]));
+            previous=at;captured++;
+        }
+    }
+    assert(captured==5&&previous==tail-23);
+    assert(powercast_visualizer_read_party_batch(batch,times,8)==0);
+    powercast_visualizer_reset();
+    assert(powercast_visualizer_read_party_batch(batch,times,8)==0);
+    std::cout<<"Party batch PASS: every 11.6ms FFT hop retained through burst writes and epoch reset\n";
+
+    // A 370ms AAudio prefill burst has future hardware deadlines and
+    // must not be discarded by the old backlog-length-only heuristic.
+    std::array<int16_t,32*Hop*2> prefill{};
+    for(size_t i=0;i<prefill.size();++i)prefill[i]=int16_t((i%89)*50-2000);
+    auto overrunBefore=powercast_visualizer_overruns();
+    powercast_visualizer_push(prefill.data(),32*Hop,40000,40750);
+    int retained=0;
+    for(int i=0;i<16;++i){
+        powercast_visualizer_pump();
+        retained+=powercast_visualizer_read_party_batch(batch,times,8);
+    }
+    assert(retained==29&&powercast_visualizer_overruns()==overrunBefore);
+    std::cout<<"Party prefill PASS: 370ms AAudio burst retained for future presentation\n";
 
     // Ten minutes of deterministic non-musical broadband/low-band test
     // samples, with realistic ALAC/AAC/short-write sizes, silence, seeks,

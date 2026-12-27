@@ -421,6 +421,20 @@ Java_org_fireplay_MainActivity_nativeVisualizerRead(JNIEnv *env, jclass, jfloatA
     return JNI_TRUE;
 }
 
+JNIEXPORT jint JNICALL
+Java_org_fireplay_MainActivity_nativeVisualizerReadPartyBatch(JNIEnv *env,jclass,jfloatArray values,jlongArray times) {
+    constexpr int limit=8;
+    if(!values||!times||env->GetArrayLength(values)<limit*PC_VIS_VALUES||env->GetArrayLength(times)<limit*2)return 0;
+    float result[limit*PC_VIS_VALUES];int64_t timing[limit*2];
+    const int n=powercast_visualizer_read_party_batch(result,timing,limit);
+    if(n<=0)return 0;
+    jlong out[limit*2];
+    for(int i=0;i<n*2;++i)out[i]=static_cast<jlong>(timing[i]);
+    env->SetFloatArrayRegion(values,0,n*PC_VIS_VALUES,result);
+    env->SetLongArrayRegion(times,0,n*2,out);
+    return n;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_org_fireplay_MainActivity_nativeVisualizerReadBeat(JNIEnv *env, jclass, jlongArray timing) {
     if (!timing || env->GetArrayLength(timing) < 2) return JNI_FALSE;

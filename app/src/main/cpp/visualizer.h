@@ -16,6 +16,7 @@ void powercast_visualizer_push(const void *stereo_pcm16, int frames,
     int64_t accepted_ms = 0, int64_t presentation_ms = 0);
 uint32_t powercast_visualizer_epoch();
 void powercast_visualizer_pump();
+int powercast_visualizer_read_party_batch(float *values,int64_t *timing,int capacity);
 bool powercast_visualizer_read(float *values, int analysis = PC_VIS_SPECTRUM, int64_t *timing = nullptr);
 // Returns one ordered event: accepted PCM time and estimated presentation time.
 bool powercast_visualizer_read_beat(int64_t *timing, int64_t *details = nullptr);

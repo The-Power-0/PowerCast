@@ -34,6 +34,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         @JvmStatic external fun nativeLatestAudioRtp(): Long
         @JvmStatic external fun nativeVisualizerEnable(enabled: Boolean, analysis: Int, intelligent: Boolean)
         @JvmStatic external fun nativeVisualizerRead(values: FloatArray, analysis: Int, timing: LongArray): Boolean
+        @JvmStatic external fun nativeVisualizerReadPartyBatch(values: FloatArray, timing: LongArray): Int
         @JvmStatic external fun nativeVisualizerReadBeat(timing: LongArray): Boolean
         @JvmStatic external fun nativeVisualizerPump()
         @JvmStatic external fun nativeVisualizerOverruns(): Int

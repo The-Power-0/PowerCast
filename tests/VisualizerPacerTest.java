@@ -56,6 +56,23 @@ public final class VisualizerPacerTest {
         check(party.observe(true,1,0,0)==30,"audio fault immediately restores proven cap");
         for(int i=0;i<14;i++)check(party.observe(true,1,0,0)==30,"no premature recovery");
         check(party.observe(true,1,0,0)==60,"healthy audio recovers 60 Hz");
+        PlaybackGuard fastRecovery=new PlaybackGuard(60,60,4);
+        fastRecovery.observe(true,0,0,0);
+        check(fastRecovery.observe(true,1,0,0)==30,"Party fault immediate cap");
+        for(int i=0;i<3;i++)check(fastRecovery.observe(true,1,0,0)==30,"short isolated fault recovery bounded");
+        check(fastRecovery.observe(true,1,0,0)==60,"Party promptly retries 60");
+        VisualizerPacer silky=new VisualizerPacer(60,60,60,true);
+        long jitter=1_000_000_000L;
+        for(int i=0;i<600;i++){
+            check(silky.frame(jitter),"never skip available full-refresh vsync");
+            jitter+=i%2==0?14_666_667L:18_666_667L;
+        }
+        VisualizerPacer responsive=new VisualizerPacer(0,60,60,true);
+        time=1_000_000_000L;
+        for(int i=0;i<65;i++){responsive.frame(time);time+=33_333_334L;}
+        check(responsive.rate()==30,"sustained misses pick even half-refresh, not uneven 45");
+        for(int i=0;i<300;i++){responsive.frame(time);time+=16_666_667L;}
+        check(responsive.rate()==60,"prompt return to full refresh");
         VisualizerPacer safe=new VisualizerPacer(0,60,30);
         check(safe.rate()==30,"auto respects ceiling");
         VisualizerPacer manual=new VisualizerPacer(60,60);

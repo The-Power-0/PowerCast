@@ -1,7 +1,7 @@
-# PowerCast 0.13.1-beta — Lightshow Performance
+# PowerCast 0.13.2 — High-Frequency Party Engine
 
-- Enlarged physical lighting zones: top/bottom rails span at least 8% and up to 15% of screen height during audible playback, with independently held kick and hi-hat cues; broad vertical side meters preserve gaps and vary in width, height and luminance. Keeps the four artwork colors and clean central layout.
-- More visible quiet/high-frequency PCM bands and longer independent hat holds for HDMI sampling, with silence and zero intensity remaining dark.
-- Replaced full-screen animated gradient shaders, overlapping translucent rails and rounded line batches with a cached color sweep and opaque pixel-aligned geometry. The parent owns the dark background; a small single-pass cover rim retains its BPM-driven gradient.
-- Party now targets up to 60 FPS immediately on supported displays/settings, preserving automatic 30/24/15 FPS audio fault protection. Diagnostics include measured draw cadence, not physical panel FPS. Native playback/PCM buffering unchanged.
-- Physical Govee response and sustained Fire TV performance still need on-device confirmation.
+- Adaptive PCM FFT hop shortened from 768 to 512 samples (11.6 ms at 44.1 kHz, ~86 measured spectra/sec when continuously receiving audio). Normal-priority analysis worker polls every 10 ms while active; bounded four-hop/3 ms processing remains off the audio and UI threads.
+- Preallocated native batch queue keeps every analyzed spectrum. Timestamped presentation history interpolates real neighboring measurements on display vsync, with no added audio delay, no fabricated beat triggers, and no interpolation across silence or underruns. Future AAudio prefill bursts are retained instead of being mistaken for stale backlog.
+- Fast attack/release for the spectrum and edge geometry; independent longer brightness cues retain Govee visibility. Existing four-color artwork palette and layout preserved.
+- Every available full-refresh vsync can draw (up to supported 60 FPS). Sustained missed callbacks use even half-refresh rather than uneven 45 on 60 Hz TVs; audio fault fallback remains immediate with quicker recovery after clean samples. Diagnostics show PCM update Hz, queued presentation frames, reported display Hz, render target and measured draws.
+- Existing resilient audio buffering, spatial processing, package and signing identity preserved. Real sustained frame rate and external HDMI/Govee timing require device validation.

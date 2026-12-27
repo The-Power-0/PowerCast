@@ -7,11 +7,16 @@ public final class VisualizerPacer {
     private static final int[] LEVELS = {15, 24, 30, 45, 60};
     private final int maxRate, requested;
     private final long displayPeriod;
+    private final int displayRate;
+    private final boolean preferSmooth;
     private int rate, playbackCap=60, samples, late, healthyWindows;
     private long next, lastVsync, windowStart;
     public VisualizerPacer(int requested, float displayHz) { this(requested, displayHz, 60); }
-    public VisualizerPacer(int requested, float displayHz, int ceiling) {
+    public VisualizerPacer(int requested, float displayHz, int ceiling) { this(requested,displayHz,ceiling,false); }
+    public VisualizerPacer(int requested, float displayHz, int ceiling,boolean preferSmooth) {
+        this.preferSmooth=preferSmooth;
         float hz = Float.isFinite(displayHz) && displayHz >= 15 && displayHz <= 240 ? displayHz : 60;
+        displayRate=Math.round(hz);
         maxRate = Math.max(15, Math.min(Math.max(15, Math.min(60, ceiling)), Math.round(hz)));
         displayPeriod = (long)(1_000_000_000.0 / hz);
         this.requested = requested == AUTO ? AUTO : Math.max(15, Math.min(60, requested));
@@ -25,8 +30,8 @@ public final class VisualizerPacer {
         if(rate()!=old){next=0;samples=late=healthyWindows=0;windowStart=lastVsync;}
     }
     public static int analysisRate(int requested, int analysis) {
-        // Even a 60 Hz animation only needs 30 spectral measurements per
-        // second. Vinyl needs activity detection, not a spectrum.
+        // This applies to legacy/non-Party polling only. Adaptive Party
+        // captures every native hop and interpolates on display vsync.
         int target = requested == AUTO ? 30 : Math.max(15, Math.min(30, requested));
         return analysis == 2 ? Math.min(20, target) : target;
     }
@@ -43,15 +48,17 @@ public final class VisualizerPacer {
                 if (gap > displayPeriod * 3 / 2) late++;
                 if (nanos - windowStart >= 2_000_000_000L) {
                     // Drop only after a sustained load, recover slowly.
-                    if (samples >= 15 && late * 5 >= samples) {
+                    if (samples >= 15 && late * (preferSmooth?3:5) >= samples) {
                         int lower = Math.min(rate, 15);
-                        for (int level : LEVELS) if (level < rate) lower = Math.max(lower, level);
+                        if(preferSmooth && displayRate==60)lower=rate>30?30:15;
+                        else for (int level : LEVELS) if (level < rate) lower = Math.max(lower, level);
                         change(lower); healthyWindows = 0;
                     } else if (samples >= 15 && late * 20 <= samples) {
                         if (playbackCap < maxRate) healthyWindows=0;
-                        else if (++healthyWindows >= 5) {
+                        else if (++healthyWindows >= (preferSmooth?2:5)) {
                             int higher = maxRate;
-                            for (int level : LEVELS) if (level > rate) { higher = Math.min(maxRate, level); break; }
+                            if(preferSmooth && displayRate==60)higher=Math.min(maxRate,rate<30?30:60);
+                            else for (int level : LEVELS) if (level > rate) { higher = Math.min(maxRate, level); break; }
                             change(higher); healthyWindows = 0;
                         }
                     } else healthyWindows = 0;
@@ -60,6 +67,10 @@ public final class VisualizerPacer {
             }
         } else windowStart = nanos;
         lastVsync = nanos;
+        // At the physical refresh rate, every real vsync is one frame.
+        // A second deadline grid can incorrectly skip an early/jittery
+        // callback even when there is capacity for a full-rate draw.
+        if(rate()>=displayRate){next=0;return true;}
         final long period = 1_000_000_000L / rate();
         // For fractional display cadence (24 or 45 on a 60 Hz TV), maintain
         // a deadline grid rather than round every frame to a vsync multiple.

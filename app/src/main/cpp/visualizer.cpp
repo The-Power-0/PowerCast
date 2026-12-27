@@ -181,6 +181,11 @@ bool powercast_visualizer_read_beat(int64_t *timing, int64_t *details) {
     return true;
 }
 
+int powercast_visualizer_read_party_batch(float *values,int64_t *timing,int capacity){
+    if(!enabled.load(std::memory_order_acquire)||!intelligent_enabled.load(std::memory_order_acquire))return 0;
+    const auto e=epoch.load(std::memory_order_acquire);
+    return pc_party_spectra(values,timing,capacity,e);
+}
 bool powercast_visualizer_read(float *values, int analysis, int64_t *timing) {
     if (!values || !enabled.load(std::memory_order_acquire)) return false;
     if(analysis==PC_VIS_PARTY && intelligent_enabled.load(std::memory_order_acquire)){

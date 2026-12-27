@@ -132,7 +132,7 @@ int main(){
     powercast_visualizer_enable(true,true,true);
     std::array<int16_t,HOP*2> zero{};
     auto before=powercast_visualizer_overruns();
-    for(int i=0;i<100;++i)powercast_visualizer_push(zero.data(),HOP,20000+i*12,20200+i*12);
+    for(int i=0;i<180;++i)powercast_visualizer_push(zero.data(),HOP,20000+i*12,20200+i*12);
     assert(powercast_visualizer_overruns()>before);
     powercast_visualizer_reset();
     int64_t times[2],details[4];

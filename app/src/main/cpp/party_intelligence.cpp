@@ -10,7 +10,7 @@
 
 
 namespace {
-constexpr int Rate=44100, Hop=768, N=2048, Bins=N/2+1, Capacity=64;
+constexpr int Rate=44100, Hop=512, N=2048, Bins=N/2+1, Capacity=128;
 constexpr int MaxHopsPerPump=4, MaxBacklog=12, RetainBacklog=4;
 constexpr int QuietHops=Rate*175/100/Hop;
 constexpr int OnsetLookbackMs=(N/2-Hop/2)*1000/Rate;
@@ -57,8 +57,8 @@ struct Novelty {
             // transients so a single drop doesn't mask the next beat.
             float clipped=std::min(flux,mean[g]+.55f);
             float difference=std::abs(clipped-mean[g]);
-            mean[g]+=(clipped-mean[g])*.043f;
-            deviation[g]+=(difference-deviation[g])*.043f;
+            mean[g]+=(clipped-mean[g])*.029f;
+            deviation[g]+=(difference-deviation[g])*.029f;
         }
         previous=level;
     }
@@ -107,6 +107,17 @@ class Engine {
     Novelty novelty;
     std::array<float,PC_VIS_VALUES> spectrum{};
     std::array<Event,64> events{};
+    // Preserve every analyzed hop until a bounded batch read. The previous
+    // latest-only mailbox discarded intermediate features during bursty writes.
+    struct Snapshot { std::array<float,PC_VIS_VALUES> values; int64_t a,p; };
+    std::array<Snapshot,32> snapshots{};
+    int shead=0,scount=0;
+    void publishSpectrum(){
+        fresh=true;
+        if(scount==int(snapshots.size())){shead=(shead+1)%snapshots.size();--scount;}
+        snapshots[(shead+scount)%snapshots.size()]={spectrum,accepted,presented};
+        ++scount;
+    }
     int ehead=0,ecount=0,cursor=0,filled=0,quiet=0;
     uint32_t generation=0,lastSeq=0;bool haveSeq=false,fresh=false,initialized=false;
     int64_t accepted=0,presented=0,lastMajor=-10000,lastKick=-10000,lastSnare=-10000,lastHat=-10000;
@@ -120,7 +131,7 @@ class Engine {
     }
     void resetState(uint32_t epoch){
         generation=epoch;haveSeq=false;fresh=false;initialized=false;
-        ehead=ecount=cursor=filled=quiet=ppos=0;accepted=presented=0;lastMajor=lastKick=lastSnare=lastHat=-10000;
+        ehead=ecount=shead=scount=cursor=filled=quiet=ppos=0;accepted=presented=0;lastMajor=lastKick=lastSnare=lastHat=-10000;
         loud=-27.f;bassBase=bodyBase=rattleBase=hatBase=rmsBase=0;rhythm={};novelty={};pending={};left.fill(0);right.fill(0);spectrum.fill(0);
     }
     void process(const Packet &p){
@@ -141,8 +152,8 @@ class Engine {
         }
         if(filled<N)return;
         if(quiet>=((N+Hop-1)/Hop)){
-            spectrum.fill(0);fresh=true;
-            accepted=p.accepted-23;presented=p.presented>0?p.presented-23:0;
+            spectrum.fill(0);
+            accepted=p.accepted-23;presented=p.presented>0?p.presented-23:0;publishSpectrum();
             pending={};
             return;
         }
@@ -191,8 +202,8 @@ class Engine {
             spectrum[i]=rms>.0002f?unit((level+gainDb+60.f)/60.f):0.f;
         }
         float bass=0;for(int k=2;k<=7;++k)bass=std::max(bass,power[k]);bass=std::sqrt(bass);
-        spectrum[24]=rms;spectrum[25]=unit(bass);fresh=true;
-        accepted=p.accepted-23;presented=p.presented>0?p.presented-23:0;
+        spectrum[24]=rms;spectrum[25]=unit(bass);
+        accepted=p.accepted-23;presented=p.presented>0?p.presented-23:0;publishSpectrum();
 
         // Multiband log flux plus physical envelopes. High-band flux
         // contributes to cymbal detail but alone cannot command a full
@@ -273,8 +284,22 @@ public:
         // Don't chase stale frames if the worker was suspended. Reset
         // envelope and rhythm on a gap instead of inventing catch-up beats.
         if(h-t>MaxBacklog){
-            overruns.fetch_add(h-t-RetainBacklog,std::memory_order_relaxed);
-            t=h-RetainBacklog;tail.store(t,std::memory_order_release);resetState(epoch);
+            // AAudio can accept hundreds of ms in a burst. Future playout
+            // packets are NOT stale just because several hops arrived at
+            // once. Compare the oldest deadline with the newest accepted
+            // monotonic clock, and discard only overdue work.
+            const int64_t cutoff=queue[(h-1)%Capacity].accepted-80;
+            const uint32_t original=t;
+            while(h-t>RetainBacklog){
+                const auto &oldest=queue[t%Capacity];
+                const int64_t deadline=oldest.presented>0?oldest.presented:oldest.accepted;
+                if(oldest.epoch==epoch && deadline>=cutoff)break;
+                ++t;
+            }
+            if(t!=original){
+                overruns.fetch_add(t-original,std::memory_order_relaxed);
+                tail.store(t,std::memory_order_release);resetState(epoch);
+            }
         }
         const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(3);
         int budget=MaxHopsPerPump;
@@ -295,6 +320,17 @@ public:
         std::copy(spectrum.begin(),spectrum.end(),values);fresh=false;
         if(timing){timing[0]=accepted;timing[1]=presented;}
         return true;
+    }
+    int readBatch(float *values,int64_t *timing,int capacity,uint32_t epoch){
+        if(epoch!=generation||capacity<=0)return 0;
+        int n=std::min(capacity,scount);
+        for(int i=0;i<n;++i){
+            const auto &s=snapshots[shead];
+            std::copy(s.values.begin(),s.values.end(),values+i*PC_VIS_VALUES);
+            timing[2*i]=s.a;timing[2*i+1]=s.p;
+            shead=(shead+1)%snapshots.size();--scount;
+        }
+        return n;
     }
     bool event(int64_t *timing,int64_t *details,uint32_t epoch){
         if(epoch!=generation || !ecount)return false;
@@ -340,3 +376,11 @@ bool pc_party_event(int64_t *timing,int64_t *details,uint32_t epoch){
     return guard.owns_lock()&&epoch==powercast_visualizer_epoch()&&engine().event(timing,details,epoch);
 }
 uint32_t pc_party_overruns(){return overruns.load(std::memory_order_relaxed);}
+
+int pc_party_spectra(float *values,int64_t *timing,int capacity,uint32_t epoch){
+    if(!values||!timing||capacity<=0)return 0;
+    std::unique_lock<std::mutex> guard(worker,std::try_to_lock);
+    if(!guard.owns_lock()||epoch!=powercast_visualizer_epoch())return 0;
+    int n=engine().readBatch(values,timing,capacity,epoch);
+    return epoch==powercast_visualizer_epoch()?n:0;
+}
