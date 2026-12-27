@@ -25,7 +25,7 @@ object NowPlaying {
         val receiverStatus: String = "Starting receiver",
         val accent: Int = 0xff080e24.toInt(), val softArtwork: Bitmap? = null,
         val progress: PlaybackProgress? = null, val artworkDigest: ByteArray? = null,
-        val partyHues: FloatArray? = null
+        val partyColors: IntArray? = null
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -103,7 +103,7 @@ object NowPlaying {
                 color = if (clear) VisualTheme.FALLBACK else state.color,
                 accent = if (clear) 0xff080e24.toInt() else state.accent,
                 softArtwork = if (clear) null else state.softArtwork,
-                partyHues = if (clear) null else state.partyHues,
+                partyColors = if (clear) null else state.partyColors,
                 progress = if (resetProgress) null else state.progress,
                 artworkDigest = if (clear) null else state.artworkDigest))
         }
@@ -139,10 +139,10 @@ object NowPlaying {
                 val soft = Bitmap.createScaledBitmap(small, 12, 12, true)
                 if (small !== bitmap && small !== soft) small.recycle()
                 val palette = VisualTheme.palette(pixels)
-                val partyHues = PartyPalette.fromPixels(pixels)
+                val partyColors = PartyPalette.artworkColors(pixels)
                 main.post {
                     if (token == artworkVersion) emit(state.copy(artwork = bitmap,
-                        color = palette[0], accent = palette[1], softArtwork = soft, artworkDigest = digest, partyHues = partyHues))
+                        color = palette[0], accent = palette[1], softArtwork = soft, artworkDigest = digest, partyColors = partyColors))
                     else { bitmap.recycle(); if (soft !== bitmap) soft.recycle() }
                 }
             } catch (_: Exception) { /* Invalid sender artwork is nonfatal. */ }
@@ -160,7 +160,7 @@ object NowPlaying {
     fun clearArtwork() { main.post {
         artworkVersion++; worker.queue.clear(); lastArtwork = -1
         emit(state.copy(artwork = null, color = VisualTheme.FALLBACK,
-            accent = 0xff080e24.toInt(), softArtwork = null, artworkDigest = null, partyHues = null))
+            accent = 0xff080e24.toInt(), softArtwork = null, artworkDigest = null, partyColors = null))
     } }
 }
 

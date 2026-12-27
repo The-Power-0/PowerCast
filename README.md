@@ -35,7 +35,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 **[PowerCast GitHub Releases](https://github.com/The-Power-0/PowerCast/releases)** — download the official signed APK and SHA-256 checksum.
 
-**Current beta:** `0.12.1-beta` (versionCode 1201), featuring Party Engine with Lounge, Social, Hype and energy-adaptive Auto atmospheres, smoothly rotating perimeter looks, and a rewritten low-overhead PCM analyzer. The resilient playback buffer, package identity and existing signing key are preserved. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
+**Current beta:** `0.13.0-beta` (versionCode 1300), featuring Party Engine with Lounge, Social, Hype and energy-adaptive Auto atmospheres, smoothly rotating perimeter looks, and a rewritten low-overhead PCM analyzer. The resilient playback buffer, package identity and existing signing key are preserved. Physical Fire TV validation is pending. A successful [Build and test workflow](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml) provides a universal ARMv7/ARM64 debug APK for testing; sign in to GitHub and open the **PowerCast-debug** artifact on a successful run.
 
 [![Build and test](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml/badge.svg)](https://github.com/The-Power-0/PowerCast/actions/workflows/build.yml)
 
@@ -44,7 +44,7 @@ PowerCast is the **Fire TV AirPlay receiver**. Your iPhone remains the music pla
 
 | Build | Purpose |
 | --- | --- |
-| **Official release** | `PowerCast-v0.12.1-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
+| **Official release** | `PowerCast-v0.13.0-beta.apk` from GitHub Releases. A release includes checksum verification and a persistent signing key. |
 | **Development artifact** | `app-debug.apk` inside the workflow's PowerCast-debug download. Intended for testing, not a stable update channel. |
 
 Both APK variants target Android 9 (API 28) and include `armeabi-v7a` and `arm64-v8a` native libraries. No APK bundle or split installer is needed.
@@ -93,7 +93,7 @@ Open **Settings → Visualization** using the TV remote. Classic preserves the 0
 | Vinyl | Turntable with a composited rotating record and album-art label, fixed reflections, metal platter and progress-driven tonearm; independent display-clock acceleration to 33⅓ RPM and coast-down |
 | Spectrum | 24 gradient frequency bars with peak hold, soft reflections and track information |
 | Night | Compact, low-brightness artwork and metadata, no animation |
-| Party | Hi-Fi Showcase: four soft album-color lighting fields, real kick/snare-driven color and brightness changes; black center with large album artwork and track details |
+| Party | Party Studio: bass and hi-hat edge rails, 24 independent vertical side meters, screenwide lower spectrum, and a tempo-driven four-swatch album gradient |
 
 ### Party Engine — hosting controls
 
@@ -101,13 +101,13 @@ Open the TV **Settings → Party** page and turn Party Mode on (or choose Party 
 
 - **Lounge:** subdued movement and accents for dinner or conversation.
 - **Social (default):** balanced color and percussion response for gatherings.
-- **Hype:** broad, smooth album-color gradients around all four HDMI edges, with stronger kick/snare-driven brightness and depth, and eased transitions between actual artwork hues. No side strings, ladders or flashing white screen. Social and Lounge use restrained energy.
+- **Hype:** independent bass and hi-hat rails, 12 separated vertical meter segments on each physical HDMI edge, and a 24-band lower spectrum. Four artwork-derived swatches rotate continuously around the artwork and perimeter at a confidence-gated estimated tempo. Social and Lounge use restrained energy.
 - **Auto:** smoothly adapts to sustained PCM energy and observed onset density over several seconds. No predicted beat flashes.
 - **Visual intensity:** 0–100%; separate from audio volume and the other visualization modes.
 - **Automatic look rotation:** smoothly morphs between Fluid perimeter, Spectrum emphasis and Soft halo after 45 seconds of audible playback; turn it off to select a fixed look. Rotation pauses during silence.
 - **Album artwork colors:** on by default; turn off for the coordinated built-in palette.
 
-Party Mode keeps the large cover and track details in the black center while the HDMI-safe outer rim reacts to the music. Strong kick/snare accents drive the bottom/top lighting depth and all four edges brighten and shift to the next genuine artwork swatch. Three looks vary the broad field depths using one PCM analyzer and four cached gradient draws; switching does not reinitialize playback or start a second renderer. Existing Govee color hold (60–180 ms) and output-clock timing trim remain available. No additional RGB lights or Home Assistant are required.
+Party Studio reserves a distinct lower spectrum band beneath a rounded album cover and editorial track details, with a progress timeline when the sender exposes it. The bottom rail responds to low-frequency energy and timed kicks; the top responds to high-frequency energy and independently queued hi-hat attacks. The two side banks and lower spectrum use actual FFT bands. A cached four-color rotating gradient follows measured tempo (eight beats per revolution in Hype, slower in quieter profiles), stops in silence, and does not invent lighting triggers. Monochrome artwork yields its own shades or repeated colors. Three looks vary the lighting emphasis without restarting playback. The Govee bass hold (60–180 ms) and output-clock timing trim remain available. No additional RGB lights or Home Assistant are required.
 
 ### Adaptive PCM analysis (0.11.0)
 

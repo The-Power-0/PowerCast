@@ -1,43 +1,63 @@
 package org.fireplay;
 
-/** Allocation-free, display-clock lighting envelopes. Real accepted PCM accents
- * advance the actual artwork palette; no synthetic beats or hue-wheel spin. */
+/** Independent kick/bass, hat/high-frequency and 24 band presentation envelopes.
+ * Only true timestamped events and delayed PCM can raise the rails. */
 public final class PartyLighting {
-    public float phase, level, top, bottom, left, right;
-    private float targetPhase;
-    private long last=-1, seen;
-    public void reset(){reset(0);}
-    public void reset(long accepted){phase=targetPhase=level=top=bottom=left=right=0;last=-1;seen=accepted;}
-    public void update(PartySignal s, PartyEngine e, long now, int count) {
+    public float top,bottom,hatLight,bassLight,meterLight,haloLight;
+    public final float[] meters=new float[24];
+    public final PartyTempoClock tempo=new PartyTempoClock();
+    private long last=-1;
+    public void reset(){
+        top=bottom=hatLight=bassLight=meterLight=haloLight=0;last=-1;
+        java.util.Arrays.fill(meters,0);tempo.reset();
+    }
+    public void update(float[] pcm,boolean receiving,PartySignal s,PartyEngine e,long now,
+                       long kick,long hat,long accent,int hold,int bpm,int confidence) {
         float dt=last<0?1f/60:Math.max(0,Math.min(.10f,(now-last)*.001f));
         last=now;
-        count=Math.max(1,count);
-        long beats=s.colors.beats();
-        if(beats<seen)seen=beats;
-        if(beats>seen){
-            // Advance to the next artwork swatch, not an arbitrary complement.
-            if(count>1)targetPhase+=1f;
-            seen=beats;
+        float low=receiving?peak(s.levels,0,5):0;
+        float high=receiving?peak(s.levels,19,24):0;
+        float rawBass=receiving?unit(pcm[25]):0;
+        // The bass rail listens to the low spectrum and real kick events.
+        // Legacy accents have no drum typing; never let one fake a hi-hat.
+        int kind=PartyBeatTimeline.kind(accent);
+        if((kind&(PartyBeatTimeline.KICK|PartyBeatTimeline.SNARE|PartyBeatTimeline.HAT))==0&&low>.08f&&rawBass>.003f
+                &&PartyBeatTimeline.time(accent)>PartyBeatTimeline.time(kick))kick=accent;
+        float k=event(kick,now,Math.max(60,Math.min(180,hold)),95,1f);
+        float h=event(hat,now,Math.max(28,Math.min(65,hold/2)),68,2.5f);
+        float bass=unit(.38f*low+.29f*(float)Math.sqrt(rawBass)+.84f*k);
+        float hats=unit(.45f*high+.95f*h);
+        float light=e.light;
+        float rail= .10f+.12f*e.stage;
+        float bWanted=unit((.045f*s.activity+.94f*bass)*light);
+        float hWanted=unit((.035f*s.activity+.94f*hats)*light);
+        bassLight=smooth(bassLight,bWanted,dt,bWanted>bassLight?.016f:.105f);
+        hatLight=smooth(hatLight,hWanted,dt,hWanted>hatLight?.012f:.065f);
+        bottom=smooth(bottom,unit(rail+.69f*bass*(.62f+.38f*e.horizontalShape)),dt,.045f);
+        top=smooth(top,unit(rail+.58f*hats*(.62f+.38f*e.horizontalShape)),dt,.037f);
+        meterLight=smooth(meterLight,light*s.activity,dt,.080f);
+        haloLight=smooth(haloLight,light*s.activity*(.24f+.3f*s.energy+.28f*e.stage*s.chromaPulse),dt,.09f);
+        // All 24 independent PCM bands drive local bars, no fake bouncing.
+        // A softer curve exposes quieter music while preserving zero/silence.
+        float a=1f-(float)Math.exp(-dt/.032f),r=1f-(float)Math.exp(-dt/.112f);
+        for(int i=0;i<24;i++){
+            float target=receiving?unit((unit(pcm[i])-.09f)*1.23f*e.gain):0;
+            meters[i]+=(target-meters[i])*(target>meters[i]?a:r);
+            if(meters[i]<.001f)meters[i]=0;
         }
-        phase=smooth(phase,targetPhase,dt,.043f);
-        if(Math.abs(phase-targetPhase)<.002f)phase=targetPhase;
-        if(phase>=count){phase-=count;targetPhase-=count;}
-        // Broad luminance contrast is as important as hue for HDMI sampling.
-        float glow=s.activity*(.16f+.20f*s.energy);
-        float accent=s.chromaPulse*(.50f+.50f*s.accentStrength);
-        float wanted=(glow+(.63f*accent+.15f*s.pulse)*e.chroma)*e.light;
-        level=smooth(level,unit(wanted),dt,wanted>level?.023f:.085f);
-        float low=mean(s.levels,0,6), mid=mean(s.levels,6,18), high=mean(s.levels,18,24);
-        float base=.27f+.22f*e.stage;
-        top=smooth(top,unit(base+e.horizontalShape*(.19f*high+.39f*s.snarePulse)+.23f*accent*e.stage),dt,.065f);
-        bottom=smooth(bottom,unit(base+e.horizontalShape*(.21f*low+.42f*s.kickPulse)+.23f*accent*e.stage),dt,.065f);
-        left=smooth(left,unit(base+e.sideShape*(.19f*low+.17f*mid)+.33f*accent*e.stage),dt,.085f);
-        right=smooth(right,unit(base+e.sideShape*(.19f*high+.17f*mid)+.33f*accent*e.stage),dt,.085f);
+        tempo.update(now,receiving&&s.audible,bpm,confidence,accent,e.motion);
     }
-    public int swatch(int side,int count){return ((int)phase+side)%Math.max(1,count);}
-    public float blend(){float p=phase-(int)phase;return p*p*(3f-2f*p);}
-    private static float mean(float[] x,int from,int to){
-        float sum=0;for(int i=from;i<to;i++)sum+=unit(x[i]);return sum/(to-from);
+    /** Stable mapping: left even, right odd; every frequency gets an independent
+     * vertical slot, both sides cover the complete low-to-high range. */
+    public static int sideBand(int slot,boolean right){return Math.max(0,Math.min(11,slot))*2+(right?1:0);}
+    private static float event(long e,long now,int hold,int decay,float scale){
+        long at=PartyBeatTimeline.time(e),age=now-at;
+        if(at<0||age<0||age>hold+decay*3)return 0;
+        float strength=unit(PartyBeatTimeline.strength(e)*scale);
+        return strength*(age<=hold?1f:(float)Math.exp(-(age-hold)/(float)decay))*unit((hold+decay*3-age)/(float)decay);
+    }
+    private static float peak(float[] x,int from,int to){
+        float p=0;for(int i=from;i<to;i++)p=Math.max(p,unit(x[i]));return p;
     }
     private static float smooth(float a,float b,float dt,float tau){return a+(b-a)*(1f-(float)Math.exp(-dt/tau));}
     private static float unit(float x){return Float.isFinite(x)?Math.max(0,Math.min(1,x)):0;}

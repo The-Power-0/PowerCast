@@ -55,6 +55,53 @@ public final class PartyPalette {
         return Arrays.copyOf(result,n);
     }
 
+    /** Exactly four representative RGB swatches, extracted on the artwork
+     * worker. A population-weighted farthest-color pass preserves accents,
+     * neutrals and tonal variations. Never invent hues to fill empty slots. */
+    public static int[] artworkColors(int[] pixels) {
+        final int[] fallback={0xffe33d67,0xff6059d7,0xff27a9da,0xffed8d36};
+        if(pixels==null||pixels.length==0)return fallback;
+        int[] count=new int[4096], red=new int[4096], green=new int[4096], blue=new int[4096];
+        int total=0;
+        for(int p:pixels){
+            if((p>>>24)<128)continue;
+            int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+            int k=((r>>4)<<8)|((g>>4)<<4)|(b>>4);
+            count[k]++;red[k]+=r;green[k]+=g;blue[k]+=b;total++;
+        }
+        if(total==0)return fallback;
+        int[] swatches=new int[4], candidates=new int[4096];
+        for(int k=0;k<count.length;k++)if(count[k]>0)candidates[k]=0xff000000|
+                ((red[k]/count[k])<<16)|((green[k]/count[k])<<8)|(blue[k]/count[k]);
+        int dominant=0;for(int n:count)dominant=Math.max(dominant,n);
+        int min=Math.min(dominant,Math.max(1,total/160));
+        for(int i=0;i<4;i++){
+            int best=-1;double score=-1;
+            for(int k=0;k<count.length;k++){
+                if(count[k]<min)continue;
+                int c=candidates[k];
+                int r=(c>>>16)&255,g=(c>>>8)&255,b=c&255;
+                int hi=Math.max(r,Math.max(g,b)),lo=Math.min(r,Math.min(g,b));
+                double weight=Math.sqrt(count[k])*(.7+.3*hi/255.0+.35*(hi-lo)/255.0);
+                double dist=1;
+                if(i>0){
+                    dist=Double.MAX_VALUE;
+                    for(int j=0;j<i;j++)dist=Math.min(dist,rgbDistance(c,swatches[j]));
+                    if(dist==0)continue;
+                }
+                double value=weight*dist;
+                if(value>score){score=value;best=k;}
+            }
+            // Near-solid artwork repeats its own swatch, never a false hue.
+            swatches[i]=best>=0?candidates[best]:swatches[i==0?0:i-1];
+        }
+        return swatches;
+    }
+    private static double rgbDistance(int a,int b){
+        int r=((a>>>16)&255)-((b>>>16)&255),g=((a>>>8)&255)-((b>>>8)&255),bl=(a&255)-(b&255);
+        return Math.sqrt(r*r+g*g+bl*bl);
+    }
+
     private static boolean separated(float[] colors,int count,float hue,float min) {
         for(int i=0;i<count;i++)if(distance(hue,colors[i])<min)return false;
         return true;

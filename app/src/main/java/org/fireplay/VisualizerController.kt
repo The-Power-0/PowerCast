@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Audio analysis on a bounded worker; main-thread drawing is paced by display
  * vsync, not FFT completion. No queued frame backlog or idle render loop.
  */
-class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long, Long, Long) -> Unit) {
+class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long, Long, Long, Long, Long, Int, Int) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
 
@@ -55,6 +55,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private val history = VisualizerDelay()
         private val beatHistory = PartyBeatTimeline()
         private val minorHistory = PartyBeatTimeline()
+        private val kickHistory = PartyBeatTimeline()
+        private val hatHistory = PartyBeatTimeline()
         private val timingPair = LongArray(2)
         private val beatPair = LongArray(6)
         private var nextAnalysis = 0L
@@ -67,6 +69,14 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private var minorAt = -1L
         private var sharedMinor = -1L
         private var sharedNextMinor = -1L
+        private var kickAt = -1L
+        private var hatAt = -1L
+        private var sharedKick = -1L
+        private var sharedNextKick = -1L
+        private var sharedHat = -1L
+        private var sharedNextHat = -1L
+        private var sharedBpm = 0
+        private var sharedConfidence = 0
         @Volatile private var bpm = 0
         @Volatile private var confidence = 0
         @Volatile private var beatCount = 0L
@@ -94,6 +104,10 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 var keep: Boolean
                 var onset: Long
                 var minor: Long
+                var kick: Long
+                var hat: Long
+                var tempo: Int
+                var trust: Int
                 val now = SystemClock.uptimeMillis()
                 synchronized(latest) {
                     if (renderedSequence != sequence) {
@@ -103,6 +117,10 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                     fresh = playing
                     onset = if (sharedNextBeat > 0 && PartyBeatTimeline.time(sharedNextBeat) <= now) sharedNextBeat else sharedBeat
                     minor = if (sharedNextMinor > 0 && PartyBeatTimeline.time(sharedNextMinor) <= now) sharedNextMinor else sharedMinor
+                    kick = if(sharedNextKick>0 && PartyBeatTimeline.time(sharedNextKick)<=now) sharedNextKick else sharedKick
+                    hat = if(sharedNextHat>0 && PartyBeatTimeline.time(sharedNextHat)<=now) sharedNextHat else sharedHat
+                    tempo = sharedBpm
+                    trust = sharedConfidence
                     keep = renderNeeded
                     if (!keep) rendering = false
                 }
@@ -110,7 +128,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 pacer.setPlaybackCap(playbackCap)
                 val due = pacer.frame(frameTimeNanos)
                 effectiveRate = pacer.rate()
-                if (due || !keep) onFrame(display, fresh, now, frameTimeNanos, onset, minor)
+                if (due || !keep) onFrame(display, fresh, now, frameTimeNanos, onset, minor, kick, hat, tempo, trust)
                 if (keep) choreographer.postFrameCallback(this)
                 else pacer.sleep()
             }
@@ -127,6 +145,12 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 sharedNextBeat = beatHistory.nextEvent()
                 sharedMinor = minorAt
                 sharedNextMinor = minorHistory.nextEvent()
+                sharedKick = kickAt
+                sharedNextKick = kickHistory.nextEvent()
+                sharedHat = hatAt
+                sharedNextHat = hatHistory.nextEvent()
+                sharedBpm = bpm
+                sharedConfidence = confidence
                 renderNeeded = keep
                 sequence++
                 if (!rendering && keep) { rendering = true; wake = true }
@@ -142,7 +166,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 if (generation != epoch) {
                     epoch = generation
                     if(nextHealthCheck==0L)nextHealthCheck=start+1500L
-                    history.clear(); beatHistory.clear(); minorHistory.clear(); beatAt = -1L; minorAt = -1L; bpm = 0; confidence = 0; nextAnalysis = 0L
+                    history.clear(); beatHistory.clear(); minorHistory.clear(); kickHistory.clear(); hatHistory.clear(); beatAt = -1L; minorAt = -1L; kickAt = -1L; hatAt = -1L; bpm = 0; confidence = 0; nextAnalysis = 0L
                     work.fill(0f)
                     lastData = -1000L
                     quietSince = -1L
@@ -169,6 +193,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                                 beatHistory.push(beatPair[0],beatPair[1],autoSync,offsetMs,kind,strength)
                                 beatCount++
                             }else minorHistory.push(beatPair[0],beatPair[1],autoSync,offsetMs,kind,strength)
+                            if((kind and PartyBeatTimeline.KICK)!=0)kickHistory.push(beatPair[0],beatPair[1],autoSync,offsetMs,kind,strength)
+                            if((kind and PartyBeatTimeline.HAT)!=0)hatHistory.push(beatPair[0],beatPair[1],autoSync,offsetMs,kind,strength)
                             bpm=beatPair[4].toInt(); confidence=beatPair[5].toInt()
                             settled = false
                             quietSince = -1L
@@ -176,6 +202,8 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                     }
                     beatAt = beatHistory.pollEvent(start)
                     minorAt = minorHistory.pollEvent(start)
+                    kickAt = kickHistory.pollEvent(start)
+                    hatAt = hatHistory.pollEvent(start)
                 }
                 val analysisPeriod = 1000L / VisualizerPacer.analysisRate(effectiveRate, analysis)
                 if (start >= nextAnalysis) {
@@ -196,7 +224,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                             }
                         } else {
                             epoch = after ushr 32
-                            history.clear(); beatHistory.clear(); minorHistory.clear(); beatAt = -1L; minorAt = -1L; bpm = 0; confidence = 0; nextAnalysis = 0L
+                            history.clear(); beatHistory.clear(); minorHistory.clear(); kickHistory.clear(); hatHistory.clear(); beatAt = -1L; minorAt = -1L; kickAt = -1L; hatAt = -1L; bpm = 0; confidence = 0; nextAnalysis = 0L
                             work.fill(0f)
                             lastData = -1000L
                             quietSince = -1L
@@ -211,7 +239,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 // activity flicker off between samples while music was playing.
                 val dataFresh = start - lastData <= VisualizerPacer.activityHoldMs(analysis)
                 val fresh = (dataFresh && (analysis != 3 || work[VisualizerDynamics.BANDS] > .00015f)) ||
-                    (analysis == 3 && beatAt > 0 && start-PartyBeatTimeline.time(beatAt) < 320)
+                    (analysis == 3 && maxOf(beatAt,kickAt,hatAt)>0 && start-PartyBeatTimeline.time(maxOf(beatAt,kickAt,hatAt)) < 320)
                 recent = fresh
                 if(!fresh || (beatAt>0 && start-PartyBeatTimeline.time(beatAt)>2000)){bpm=0;confidence=0}
                 if (fresh) {

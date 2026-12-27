@@ -67,121 +67,190 @@ class AmbientVisualizerView(context: Context, attrs: AttributeSet?) : View(conte
     }
 }
 
-/** Album-derived light fields. Four broad, soft gradients illuminate the
- * actual HDMI sampling edges; no paths, thin rays, ladders, offscreen layers
- * or per-frame shader allocation. The album artwork and text stay untouched. */
+/** Party Studio: independent physical-edge percussion channels, 24 vertical
+ * side meters and a full-width lower spectrum. Cached four-color sweeps and
+ * batched line geometry; no frame bitmaps, blur, or per-frame allocations. */
 class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
-    private val paint = Paint()
-    private val hsv = floatArrayOf(0f, .92f, .85f)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val hsv = FloatArray(3)
     private val signal = PartySignal()
     private val hosting = PartyEngine()
     private val lighting = PartyLighting()
-    private val fallbackHues = PartyPalette.fromPixels(null)
+    private val fallback = PartyPalette.artworkColors(null)
     private var artworkColors = true
-    private var lastArtworkHues: FloatArray? = null
-    private var hues = fallbackHues
-    private var fields = emptyArray<LinearGradient>()
-    private val blendSteps = 12
-    private var t = 0f
+    private var lastArtwork: IntArray? = null
+    private var colors = fallback
     private var brightness = .75f
-    private var saturation = .92f
+    private var saturation = 1f
+    private val stops = IntArray(5)
+    private var sweep: SweepGradient? = null
+    private var coverSweep: SweepGradient? = null
+    private val screenMatrix = Matrix()
+    private val coverMatrix = Matrix()
+    private val coverBounds = RectF()
+    private var t = 0f
+    // Five luminance groups keep both banks to at most ten batched draws.
+    private val bins = Array(5){FloatArray(24*4)}
+    private val used = IntArray(5)
 
-    fun theme(artworkHues: FloatArray?, brightness: Int, saturation: Int) {
-        lastArtworkHues = artworkHues
-        val next = if (artworkColors) artworkHues ?: fallbackHues else fallbackHues
+    fun theme(artwork: IntArray?, brightness: Int, saturation: Int) {
+        lastArtwork=artwork
+        val next=if(artworkColors)artwork?:fallback else fallback
         val b=(brightness/100f).coerceIn(0f,1f)
-        val s=(.72f+.24f*saturation/100f).coerceIn(.72f,1f)
-        if (!hues.contentEquals(next) || this.brightness!=b || this.saturation!=s || fields.isEmpty()) {
-            val paletteChanged=!hues.contentEquals(next)
-            hues=next
-            this.brightness=b
-            this.saturation=s
-            if(paletteChanged) lighting.reset(signal.colors.beats())
-            rebuildShader()
+        val sat=(saturation/100f).coerceIn(0f,1.5f)
+        if (!colors.contentEquals(next)||this.brightness!=b||this.saturation!=sat||sweep==null){
+            colors=next;this.brightness=b;this.saturation=sat
+            rebuildShaders()
         }
+        invalidate()
+    }
+
+    fun artworkBounds(x: Float,y: Float,w: Float,h: Float) {
+        if(w<=0f||h<=0f)return
+        if(coverBounds.left==x&&coverBounds.top==y&&coverBounds.width()==w&&coverBounds.height()==h)return
+        coverBounds.set(x,y,x+w,y+h)
+        rebuildCover()
         invalidate()
     }
 
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
         t=VisualizerGeometry.partyRing(w,h).toFloat()
+        rebuildShaders()
     }
 
-    private fun rebuildShader() {
-        hsv[1]=saturation; hsv[2]=brightness
-        // Normalized edge shader: strong color covers a substantial portion of
-        // the rim, followed by a gradual inner fade. Cache once per art/settings.
-        fields=Array(hues.size*blendSteps){i->
-            val a=hues[i/blendSteps]
-            val b=hues[(i/blendSteps+1)%hues.size]
-            val amount=(i%blendSteps).toFloat()/blendSteps
-            val delta=(b-a+540f)%360f-180f
-            hsv[0]=if(a<0f) 0f else PartyPalette.wrap(a+delta*amount)
-            hsv[1]=if(a<0f) .06f else saturation
-            hsv[2]=if(a<0f) brightness*.55f else brightness
-            val color=Color.HSVToColor(hsv)
-            val rgb=color and 0x00ffffff
-            LinearGradient(0f,0f,0f,1f,
-                intArrayOf(color,color,rgb or 0x99000000.toInt(),rgb or 0x22000000,rgb),
-                floatArrayOf(0f,.27f,.54f,.82f,1f),Shader.TileMode.CLAMP)
+    private fun rebuildShaders() {
+        if(width<=0||height<=0)return
+        for(i in 0 until 4){
+            Color.colorToHSV(colors[i],hsv)
+            val neutral=hsv[1]<.16f
+            // Preserve the source hue and tonal distinction. Neutral colors
+            // stay subdued instead of becoming bright white beat strobes.
+            hsv[2]=brightness*(if(neutral) .12f+.40f*hsv[2] else .24f+.76f*hsv[2])
+            hsv[1]=(hsv[1]*saturation*1.12f).coerceIn(0f,1f)
+            stops[i]=Color.HSVToColor(hsv)
         }
+        stops[4]=stops[0]
+        sweep=SweepGradient(width*.5f,height*.5f,stops,null)
+        rebuildCover()
+    }
+
+    private fun rebuildCover(){
+        if(coverBounds.isEmpty||sweep==null)return
+        coverSweep=SweepGradient(coverBounds.centerX(),coverBounds.centerY(),stops,null)
     }
 
     fun configureParty(atmosphere: PartyEngine.Atmosphere, intensity: Int, rotation: Boolean,
                        artwork: Boolean, look: PartyEngine.Look) {
         hosting.configure(atmosphere,intensity,rotation,look)
-        if (artworkColors != artwork) {
-            artworkColors = artwork
-            val next = if (artwork) lastArtworkHues ?: fallbackHues else fallbackHues
-            if (!hues.contentEquals(next)) {
-                hues=next
-                lighting.reset(signal.colors.beats())
-                rebuildShader()
-            }
+        if(artworkColors!=artwork){
+            artworkColors=artwork
+            val next=if(artwork)lastArtwork?:fallback else fallback
+            if(!colors.contentEquals(next)){colors=next;rebuildShaders()}
         }
         invalidate()
     }
 
     fun partyStatus(): String = hosting.look().name.lowercase().replaceFirstChar { it.uppercase() }
+    fun trackChanged(){lighting.tempo.reset()}
+    fun reset(){hosting.reset();signal.reset();lighting.reset();invalidate()}
 
-    fun reset() { hosting.reset();signal.reset();lighting.reset();invalidate() }
-
-    fun frame(samples: FloatArray, receiving: Boolean, time: Long, beatAt: Long, minorAt: Long, holdMs: Int) {
+    fun frame(samples: FloatArray, receiving: Boolean, time: Long, beatAt: Long, minorAt: Long,
+              kickAt: Long,hatAt: Long,holdMs: Int,bpm: Int,confidence: Int) {
         hosting.update(samples,receiving,time,beatAt)
         signal.updateEvents(samples,receiving,time,hosting.gain,beatAt,minorAt,holdMs,hosting.motion)
-        lighting.update(signal,hosting,time,hues.size)
+        lighting.update(samples,receiving,signal,hosting,time,kickAt,hatAt,beatAt,holdMs,bpm,confidence)
         invalidate()
     }
 
-    private fun edge(c: Canvas, side: Int, x: Float, y: Float, angle: Float,
-                     length: Float, depth: Float, alpha: Int) {
-        if (length<=0f || depth<=0f || alpha<=0) return
-        val count=hues.size
-        val a=lighting.swatch(side,count)
-        val step=(lighting.blend()*blendSteps+.5f).toInt()
-        val index=(a*blendSteps+step)%fields.size
-        val restore=c.save()
-        c.translate(x,y)
-        if(angle!=0f)c.rotate(angle)
-        c.scale(length,depth)
-        paint.shader=fields[index]
-        paint.alpha=alpha
-        c.drawRect(0f,0f,1f,1f,paint)
-        c.restoreToCount(restore)
+    private fun rail(c: Canvas,w: Float,h: Float,top: Boolean,depth: Float,level: Float){
+        if(level<.003f||depth<=0f)return
+        val d=t*depth
+        paint.alpha=(level*80).toInt().coerceIn(0,80)
+        c.drawRect(0f,if(top)0f else h-d,w,if(top)d else h,paint)
+        paint.alpha=(level*255).toInt().coerceIn(0,255)
+        val core=d*.57f
+        c.drawRect(0f,if(top)0f else h-core,w,if(top)core else h,paint)
+    }
+
+    private fun line(level: Float,x1: Float,y1: Float,x2: Float,y2: Float){
+        if(level<.012f)return
+        val b=(level*4.999f).toInt().coerceIn(0,4)
+        val i=used[b]
+        bins[b][i]=x1;bins[b][i+1]=y1;bins[b][i+2]=x2;bins[b][i+3]=y2
+        used[b]=i+4
+    }
+    private fun drawBins(c: Canvas,width: Float,alpha: Float){
+        if(alpha<=.003f)return
+        paint.strokeWidth=width;paint.strokeCap=Paint.Cap.ROUND
+        for(i in bins.indices)if(used[i]>0){
+            paint.alpha=(alpha*(.20f+.16f*i)*255f).toInt().coerceIn(0,255)
+            c.drawLines(bins[i],0,used[i],paint)
+        }
+    }
+
+    private fun sideMeters(c: Canvas,w: Float,h: Float){
+        used.fill(0)
+        val slot=(h-2*t)/12f
+        val stroke=t*.32f
+        val inset=stroke*.35f
+        for(i in 0 until 12){
+            // Low frequencies at the bottom, treble at the top. Each physical
+            // vertical segment has its own band and a permanent gap.
+            val y=h-t-(i+.5f)*slot
+            for(side in 0..1){
+                val level=lighting.meters[PartyLighting.sideBand(i,side==1)]
+                val extent=((slot-stroke)*(.10f+.68f*level)).coerceAtLeast(1f)*.5f
+                val x=if(side==0)inset else w-inset
+                line(level,x,y-extent,x,y+extent)
+            }
+        }
+        val power=lighting.meterLight*(.52f+.48f*hosting.sideShape)
+        drawBins(c,stroke,power)
+    }
+
+    private fun spectrum(c: Canvas,w: Float,h: Float){
+        used.fill(0)
+        val margin=t*1.18f
+        val span=(w-2*margin)/24f
+        val baseline=h*.883f
+        val maxHeight=h*(.105f+.045f*hosting.stage)
+        val stroke=minOf(span*.45f,t*.22f)
+        for(i in 0 until 24){
+            val level=lighting.meters[i]
+            val x=margin+(i+.5f)*span
+            val extent=(maxHeight*level-stroke*.5f).coerceAtLeast(1f)
+            line(level,x,baseline-stroke*.5f-extent,x,baseline-stroke*.5f)
+        }
+        drawBins(c,stroke,lighting.meterLight*(.55f+.45f*hosting.meterDetail+.30f*hosting.stage).coerceAtMost(1f))
+    }
+
+    private fun artworkHalo(c: Canvas){
+        val shader=coverSweep?:return
+        if(coverBounds.isEmpty||lighting.haloLight<.003f)return
+        coverMatrix.setRotate(lighting.tempo.angle,coverBounds.centerX(),coverBounds.centerY())
+        shader.setLocalMatrix(coverMatrix);paint.shader=shader
+        val r=coverBounds.width()*.046f
+        val spread=t*.13f
+        paint.alpha=(lighting.haloLight*40f).toInt().coerceIn(0,40)
+        c.drawRoundRect(coverBounds.left-spread,coverBounds.top-spread,coverBounds.right+spread,coverBounds.bottom+spread,r+spread,r+spread,paint)
+        val rim=t*.035f
+        paint.alpha=(lighting.haloLight*195f).toInt().coerceIn(0,195)
+        c.drawRoundRect(coverBounds.left-rim,coverBounds.top-rim,coverBounds.right+rim,coverBounds.bottom+rim,r+rim,r+rim,paint)
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(Color.BLACK)
-        if(t<=0f || fields.isEmpty()) return
+        c.drawColor(0xff07070a.toInt())
+        val shader=sweep?:return
+        if(t<=0f||hosting.light<=0f)return
         val w=width.toFloat();val h=height.toFloat()
-        val strength=lighting.level
-        val alpha=(strength*255f).toInt().coerceIn(0,255)
-        // Depth stays within the existing artwork/text safe zone. The four
-        // corners naturally blend adjacent soft fields rather than drawing lines.
-        edge(c,0,0f,0f,0f,w,t*lighting.top,alpha)
-        edge(c,1,w,0f,90f,h,t*lighting.right,alpha)
-        edge(c,2,w,h,180f,w,t*lighting.bottom,alpha)
-        edge(c,3,0f,h,270f,h,t*lighting.left,alpha)
+        artworkHalo(c)
+        screenMatrix.setRotate(lighting.tempo.angle,w*.5f,h*.5f)
+        shader.setLocalMatrix(screenMatrix);paint.shader=shader
+        rail(c,w,h,true,lighting.top,lighting.hatLight)
+        rail(c,w,h,false,lighting.bottom,lighting.bassLight)
+        sideMeters(c,w,h)
+        spectrum(c,w,h)
         paint.shader=null;paint.alpha=255
     }
 }

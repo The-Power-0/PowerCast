@@ -88,11 +88,11 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var goveeHold = prefs.getInt("party_govee_hold", 120).coerceIn(60,180)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
-    private val visualizer = VisualizerController { samples, receiving, time, frameNanos, beatAt, minorAt ->
+    private val visualizer = VisualizerController { samples, receiving, time, frameNanos, beatAt, minorAt, kickAt, hatAt, bpm, confidence ->
         if (mode != Mode.VINYL && mode != Mode.PARTY) dynamics.update(samples, receiving, time, intensity/100f)
         when (mode) {
             Mode.ATMOSPHERE -> ambient.frame(dynamics)
-            Mode.PARTY -> partyRing.frame(samples, receiving, time, beatAt, minorAt, goveeHold)
+            Mode.PARTY -> partyRing.frame(samples, receiving, time, beatAt, minorAt,kickAt,hatAt,goveeHold,bpm,confidence)
             Mode.VINYL -> vinyl.frame(receiving, frameNanos)
             Mode.SPECTRUM -> spectrum.frame(dynamics)
             else -> Unit
@@ -123,10 +123,13 @@ class NowPlayingDisplay(private val activity: Activity) {
     private val originalHyphenation = textViews.map { it.hyphenationFrequency }
     private val originalTopMargins = textViews.map { (it.layoutParams as LinearLayout.LayoutParams).topMargin }
     private val originalCoverBackground = coverFrame.background
+    private val originalProgressMargin = (panel.layoutParams as LinearLayout.LayoutParams).topMargin
+    private val coverLocation = IntArray(2)
+    private val ringLocation = IntArray(2)
     private val originalCoverClip = coverFrame.clipToOutline
     private val showcaseCoverShape = GradientDrawable().apply { setColor(Color.BLACK) }
-    private val showcaseTitleFont = Typeface.create(Typeface.create("sans-serif",Typeface.NORMAL), 650, false)
-    private val showcaseArtistFont = Typeface.create(Typeface.create("sans-serif",Typeface.NORMAL), 450, false)
+    private val showcaseTitleFont = Typeface.create(Typeface.create("sans-serif",Typeface.NORMAL), 700, false)
+    private val showcaseArtistFont = Typeface.create(Typeface.create("sans-serif",Typeface.NORMAL), 500, false)
     private val showcaseAlbumFont = Typeface.create("sans-serif",Typeface.NORMAL)
     private var partyWidth = -1
     private var partyHeight = -1
@@ -146,12 +149,23 @@ class NowPlayingDisplay(private val activity: Activity) {
     init {
         body.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             resizeCover(r-l,b-t)
+            updateArtworkBounds()
         }
+        coverFrame.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateArtworkBounds() }
+        partyRing.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateArtworkBounds() }
         container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (partyLayout) applyInsets()
+            if (partyLayout) { applyInsets();updateArtworkBounds() }
         }
         activity.findViewById<View>(R.id.playing_settings).setOnClickListener { settings() }
         activity.findViewById<View>(R.id.idle_settings).setOnClickListener { settings() }
+    }
+
+    private fun updateArtworkBounds(){
+        if(!partyLayout||coverFrame.width<=0||partyRing.width<=0)return
+        coverFrame.getLocationInWindow(coverLocation)
+        partyRing.getLocationInWindow(ringLocation)
+        partyRing.artworkBounds((coverLocation[0]-ringLocation[0]).toFloat(),
+            (coverLocation[1]-ringLocation[1]).toFloat(),coverFrame.width.toFloat(),coverFrame.height.toFloat())
     }
 
     private fun resizeCover(w: Int = body.width, h: Int = body.height) {
@@ -171,7 +185,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         if(lp.marginStart!=gap){lp.marginStart=gap;details.layoutParams=lp}
         // The showcase scales from physical display dimensions rather than
         // a fixed dp size, keeping it balanced on 720p through 4K TVs.
-        showcaseCoverShape.cornerRadius=size*.025f
+        showcaseCoverShape.cornerRadius=size*.046f
         coverFrame.invalidateOutline()
         val available=(w-size-gap).coerceAtLeast(1)
         val desired=VisualizerGeometry.partyTitleSize(w,h)
@@ -180,9 +194,13 @@ class NowPlayingDisplay(private val activity: Activity) {
         album.setTextSize(TypedValue.COMPLEX_UNIT_PX,VisualizerGeometry.partyAlbumSize(w,h))
         for(i in 1..2) {
             val textLp=textViews[i].layoutParams as LinearLayout.LayoutParams
-            val margin=(w*(if(i==1) .018f else .013f)).toInt()
+            val margin=(w*(if(i==1) .013f else .008f)).toInt()
             if(textLp.topMargin!=margin){textLp.topMargin=margin;textViews[i].layoutParams=textLp}
         }
+        val panelLp=panel.layoutParams as LinearLayout.LayoutParams
+        val panelMargin=(w*.019f).toInt()
+        if(panelLp.topMargin!=panelMargin){panelLp.topMargin=panelMargin;panel.layoutParams=panelLp}
+        updateArtworkBounds()
     }
 
     /** Preflight long and CJK titles with the same font and break rules as the
@@ -210,7 +228,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         val start = if (partyLayout) horizontal else originalPadding[0]
         val top = if (partyLayout) vertical else originalPadding[1]
         val end = if (partyLayout) horizontal else originalPadding[2]
-        val bottom = if (partyLayout) vertical else originalPadding[3]
+        val bottom = if (partyLayout) VisualizerGeometry.partyBottomInset(container.width,container.height) else originalPadding[3]
         if (content.paddingStart != start || content.paddingTop != top ||
             content.paddingEnd != end || content.paddingBottom != bottom)
             content.setPaddingRelative(start,top,end,bottom)
@@ -241,6 +259,10 @@ class NowPlayingDisplay(private val activity: Activity) {
                 params.topMargin=originalTopMargins[i];view.layoutParams=params
             }
         }
+        if(!party){
+            val p=panel.layoutParams as LinearLayout.LayoutParams
+            p.topMargin=originalProgressMargin;panel.layoutParams=p
+        }
         artist.maxLines=if(party)1 else 2
         album.maxLines=2
         coverFrame.background=if(party)showcaseCoverShape else originalCoverBackground
@@ -249,7 +271,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         resizeCover()
     }
 
-    private fun showProgress() = !minimal && mode != Mode.NIGHT && mode != Mode.PARTY
+    private fun showProgress() = !minimal && mode != Mode.NIGHT
 
     private fun stopVisualizer() {
         visualizer.stop()
@@ -273,15 +295,15 @@ class NowPlayingDisplay(private val activity: Activity) {
         if (party) partyRing.configureParty(partyAtmosphere,partyIntensity,partyRotation,partyArtwork,partyLook)
         if (force || themeChanged || artChanged) {
             if (ambientMode) ambient.theme(state.color,state.accent,brightness,saturation)
-            if (party) partyRing.theme(state.partyHues,brightness,saturation)
+            if (party) partyRing.theme(state.partyColors,brightness,saturation)
             if (mode == Mode.SPECTRUM) spectrum.theme(state.color,state.accent,brightness,saturation)
         }
         if (vinylMode && (force || artChanged || themeChanged)) vinyl.artwork(state.artwork,state.accent)
         else if (!vinylMode && force) vinyl.artwork(null, VisualTheme.FALLBACK)
         if (force) {
             title.setTextColor(if (night) 0xffa8a8ad.toInt() else Color.WHITE)
-            artist.setTextColor(when {night->0xff929299.toInt();party->0xffe0e0e6.toInt();else->0xfff5f5f5.toInt()})
-            album.setTextColor(when {night->0xff82828a.toInt();party->0xffa1a1ad.toInt();else->0xffeeeeee.toInt()})
+            artist.setTextColor(when {night->0xff929299.toInt();party->0xffe5e5eb.toInt();else->0xfff5f5f5.toInt()})
+            album.setTextColor(when {night->0xff82828a.toInt();party->0xffaaaab4.toInt();else->0xffeeeeee.toInt()})
             resizeCover()
         }
         // 0: spectrum, 1: RMS/bass, 2: activity, 3: timestamped Party beats.
@@ -352,7 +374,7 @@ class NowPlayingDisplay(private val activity: Activity) {
         val textChanged = previous == null || previous.title != value.title ||
             previous.artist != value.artist || previous.album != value.album
         if (textChanged || force) {
-            if (mode == Mode.PARTY) partyWidth=-1
+            if (mode == Mode.PARTY) { partyWidth=-1; if(textChanged)partyRing.trackChanged() }
             val song = value.title.ifBlank { "AirPlay audio" }
             title.text = song
             // Keep two lines even for unusually long titles; no ticker or marquee.
@@ -553,15 +575,15 @@ class NowPlayingDisplay(private val activity: Activity) {
                     intRow("Visual intensity","Changes effects only; audio volume is unaffected.",{intArrayOf(0,25,50,65,75,100)},{partyIntensity},::percent){
                         partyIntensity=it;applySettings()
                     },
-                    toggleRow("Automatic rotation","Morph between looks every 45 seconds of audible playback.",{partyRotation}){
+                    toggleRow("Automatic rotation","Morph meter emphasis every 45 seconds; the gradient always follows detected tempo.",{partyRotation}){
                         partyRotation=!partyRotation;applySettings()
                     },
-                    choiceRow("Perimeter look","The starting look, or the fixed look when rotation is off.",
+                    choiceRow("Perimeter look","Changes emphasis between the rails, side meters and lower spectrum.",
                         {listOf("Fluid","Spectrum","Halo")},{partyLook.ordinal}){partyLook=partyLooks[it];applySettings()},
-                    toggleRow("Album artwork colors","Use the cover palette instead of the built-in color palette.",{partyArtwork}){
+                    toggleRow("Album artwork colors","Extract four actual cover swatches for the tempo-driven gradient.",{partyArtwork}){
                         partyArtwork=!partyArtwork;applySettings()
                     },
-                    intRow("Govee color hold","How long the album-color beat accent stays bright for HDMI lighting.",{intArrayOf(60,90,120,150,180)},{goveeHold},{"$it ms"}){
+                    intRow("Govee color hold","How long real bass hits hold at the HDMI edge; hats have their own faster response.",{intArrayOf(60,90,120,150,180)},{goveeHold},{"$it ms"}){
                         goveeHold=it;applySettings()
                     }
                 )

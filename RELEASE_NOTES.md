@@ -1,7 +1,6 @@
-# PowerCast 0.12.1-beta — Album Lightshow
+# PowerCast 0.13.0-beta — Party Studio
 
-- Replace string-like beams, spectrum ladders and sharp traveling contours with four broad, soft-edged color fields that preserve the Hi-Fi Showcase center.
-- Real PCM kick/snare accents brighten and expand the edges for HDMI/Govee sampling and smoothly advance through colors extracted from the album cover. Monochrome covers use their own hue; neutral covers use restrained neutral lighting. No invented beat clock or full-screen white strobe.
-- Four cached gradient draws per frame, with Party starting at 30 FPS and earning up to 60 FPS on healthy audio. Audio faults lower the cap to 30/24/15; existing buffering, analysis budgets and signing identity are unchanged.
-- Existing user settings are preserved. The Govee hold remains adjustable; new installations default to 120 ms.
-- Physical Fire TV smoothness, HDMI response and sustained playback require validation on actual hardware.
+- Bottom rail responds to low-frequency PCM and real kicks; top rail responds to high-frequency PCM and real hi-hat hits. Independent playout-time histories retain percussion events.
+- Twelve individually reactive vertical equalizer segments per side and a separate screenwide 24-band spectrum below the artwork.
+- Art-forward, rounded cover, cleaner editorial typography and optional progress when supplied by AirPlay. Four real artwork swatches rotate around the cover and physical edges at the detected tempo; Hype completes a rotation per eight beats. No fabricated beat flashes, monochrome artwork stays faithful.
+- Cached gradients and fixed-size batched meter rendering; 30-to-60 FPS protection, audio buffers, adaptive PCM and signing identity remain. Physical Fire TV smoothness and Govee response require device validation.

@@ -1,5 +1,12 @@
 # PowerCast changelog
 
+## [0.13.0-beta] — 2026-12-27
+
+- Party Studio: independent bass/kick and treble/hi-hat edge rails, 12 separately animated vertical side segments on each edge, and a wide 24-band lower spectrum. Dedicated playout-time kick/hat event histories prevent unrelated drums from replacing their cues.
+- New artwork-focused composition, rounded cover, rotating album halo, updated typography and optional sender-provided progress timeline. Extract four representative RGB swatches on the existing artwork worker, preserving neutral and monochrome covers.
+- Tempo-driven continuous gradient rotation uses confident adaptive PCM BPM or a stable observed-accent interval fallback; one revolution per eight beats in Hype. Silence freezes rotation.
+- Fixed-storage batched meter drawing and 30-to-60 FPS audio-pressure protection retained; no native PCM/buffer changes. Real Fire TV and HDMI validation pending.
+
 ## [0.12.1-beta] — 2026-12-27
 
 - Replace thin side beams, spectrum ladders and overlapping moving outlines with broad, soft-edge album-color lighting fields. Kick and snare accents expand and brighten the real HDMI sampling edges while the center stays dark.
