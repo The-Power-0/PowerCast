@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Audio analysis on a bounded worker; main-thread drawing is paced by display
  * vsync, not FFT completion. No queued frame backlog or idle render loop.
  */
-class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long, Long, Long, Long, Long, Int, Int) -> Unit) {
+class VisualizerController(private val onDetail: (Boolean) -> Unit = {}, private val onFrame: (FloatArray, Boolean, Long, Long, Long, Long, Long, Long, Int, Int) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
 
@@ -49,7 +49,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
         private val alive = AtomicBoolean(true)
         private val choreographer = Choreographer.getInstance()
         private val ceiling = if(analysis==3) 60 else 30
-        private val pacer = VisualizerPacer(rate, displayHz, ceiling,timestamped)
+        private val pacer = VisualizerPacer(rate, displayHz, ceiling,analysis==3)
         init { pacer.setPlaybackCap(ceiling) }
         @Volatile private var effectiveRate = pacer.rate()
         fun targetRate() = effectiveRate
@@ -115,7 +115,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 captureWindow=now;captureWindowCount=0
             }
         }
-        fun diagnostics() = "Captured: $capturedCount · Presented: $deliveredCount · PCM rate: ${analysisHz.toInt()} Hz\nQueued presentation frames: ${if(timestamped)spectrumTimeline.queued() else 0}\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Display: ${displayHz} Hz · Analysis: $analysis · PCM accents: $beatCount\nParty engine: ${if (intelligent) "Adaptive PCM" else "Legacy"} · BPM: $bpm · confidence: ${confidence/10}%\nAnalysis queue overruns: ${MainActivity.nativeVisualizerOverruns()} · Playback protection: ${if(playbackCap<ceiling) "$playbackCap FPS cap" else "normal"}"
+        fun diagnostics() = "Captured: $capturedCount · Presented: $deliveredCount · PCM rate: ${analysisHz.toInt()} Hz\nQueued presentation frames: ${if(timestamped)spectrumTimeline.queued() else 0}\nRecent audio: $recent · RMS: $latestRms\nRender target: $effectiveRate FPS · Policy: ${pacer.limitReason()} · Display: ${displayHz} Hz · Analysis: $analysis · PCM accents: $beatCount\nParty engine: ${if (intelligent) "Adaptive PCM" else "Legacy"} · BPM: $bpm · confidence: ${confidence/10}%\nAnalysis queue overruns: ${MainActivity.nativeVisualizerOverruns()} · Playback protection: ${if(playbackCap<ceiling) "$playbackCap FPS cap" else "normal"}"
         private val frame = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!alive.get() || session !== this@Session) return
@@ -148,6 +148,7 @@ class VisualizerController(private val onFrame: (FloatArray, Boolean, Long, Long
                 val due = pacer.frame(frameTimeNanos)
                 effectiveRate = pacer.rate()
                 if (due || !keep) {
+                    if(analysis==3)onDetail(pacer.reducedDetail())
                     if(timestamped){
                         val stamp=spectrumTimeline.sample(now,display)
                         if(stamp>=0 && stamp!=lastPresentedStamp){deliveredCount++;lastPresentedStamp=stamp}

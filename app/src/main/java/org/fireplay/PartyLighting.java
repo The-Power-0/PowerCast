@@ -4,12 +4,20 @@ package org.fireplay;
  * Only true timestamped events and delayed PCM can raise the rails. */
 public final class PartyLighting {
     public float top,bottom,hatLight,bassLight,meterLight,haloLight;
-    public final float[] meters=new float[24];
+    public final float[] meters=new float[24], meterCues=new float[24];
+    private final float[] rawMeters=new float[24];
+    private float peakEnvelope=.90f;
+    public float meterScale=1f;
+    public int clippedBands;
     public final PartyTempoClock tempo=new PartyTempoClock();
     private long last=-1;
     public void reset(){
         top=bottom=hatLight=bassLight=meterLight=haloLight=0;last=-1;
-        java.util.Arrays.fill(meters,0);tempo.reset();
+        resetMeters();tempo.reset();
+    }
+    public void resetMeters(){
+        java.util.Arrays.fill(meters,0);java.util.Arrays.fill(meterCues,0);
+        peakEnvelope=.90f;meterScale=1f;clippedBands=0;
     }
     public void update(float[] pcm,boolean receiving,PartySignal s,PartyEngine e,long now,
                        long kick,long hat,long accent,int hold,int bpm,int confidence) {
@@ -49,10 +57,28 @@ public final class PartyLighting {
         // All 24 independent PCM bands drive local bars, no fake bouncing.
         // A softer curve exposes quieter music while preserving zero/silence.
         float a=1f-(float)Math.exp(-dt/.010f),r=1f-(float)Math.exp(-dt/.050f);
+        // Normalize only the displayed geometry. Slow peak adaptation leaves
+        // individual attacks intact; a monotone soft knee keeps headroom even
+        // during the first loud transient. Never modify PCM or light cues.
+        float peak=0;
+        clippedBands=0;
         for(int i=0;i<24;i++){
-            float target=receiving?unit((float)Math.sqrt(Math.max(0,unit(pcm[i])-.025f))*1.10f*e.gain):0;
+            float raw=receiving?(float)Math.sqrt(Math.max(0,unit(pcm[i])-.025f))*1.10f*e.gain:0;
+            rawMeters[i]=raw;
+            peak=Math.max(peak,raw);
+            if(raw>=1f)clippedBands++;
+        }
+        peakEnvelope=smooth(peakEnvelope,Math.max(.90f,peak),dt,peak>peakEnvelope?.35f:2.5f);
+        meterScale=.90f/Math.max(.90f,peakEnvelope);
+        for(int i=0;i<24;i++){
+            float input=rawMeters[i]*meterScale;
+            float extra=Math.max(0,input-.72f);
+            float target=input<=.72f?input:.72f+.28f*extra/(.28f+extra);
             meters[i]+=(target-meters[i])*(target>meters[i]?a:r);
             if(meters[i]<.001f)meters[i]=0;
+            float cue=unit(rawMeters[i]);
+            meterCues[i]+=(cue-meterCues[i])*(cue>meterCues[i]?a:r);
+            if(meterCues[i]<.001f)meterCues[i]=0;
         }
         tempo.update(now,receiving&&s.audible,bpm,confidence,accent,e.motion);
     }

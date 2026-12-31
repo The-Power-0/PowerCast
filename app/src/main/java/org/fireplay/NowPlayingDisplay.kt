@@ -88,7 +88,7 @@ class NowPlayingDisplay(private val activity: Activity) {
     private var goveeHold = prefs.getInt("party_govee_hold", 120).coerceIn(60,180)
     private var syncOffset = prefs.getInt("visualizer_sync_offset", 0).coerceIn(-200, 500)
     private val dynamics = VisualizerDynamics()
-    private val visualizer = VisualizerController { samples, receiving, time, frameNanos, beatAt, minorAt, kickAt, hatAt, bpm, confidence ->
+    private val visualizer = VisualizerController({ reduced -> partyRing.setReducedDetail(reduced) }) { samples, receiving, time, frameNanos, beatAt, minorAt, kickAt, hatAt, bpm, confidence ->
         if (mode != Mode.VINYL && mode != Mode.PARTY) dynamics.update(samples, receiving, time, intensity/100f)
         when (mode) {
             Mode.ATMOSPHERE -> ambient.frame(dynamics)
@@ -706,7 +706,7 @@ AAC input drops: ${s[10]}
 
 Visualizer (current session):
 ${visualizer.diagnostics()}
-${if(mode==Mode.PARTY) "Party measured draw cadence: ${partyRing.drawRate()}" else ""}
+${if(mode==Mode.PARTY) "Party measured draw cadence: ${partyRing.drawRate()}\n${partyRing.reactivityDiagnostics()}" else ""}
 ${if(mode == Mode.PARTY) "Hosting: ${atmosphereLabel()} · ${partyRing.partyStatus()} · $partyIntensity%" else ""}
 
 Current / last connection. XRuns can include pauses; this is not a measured HDMI or acoustic latency."""

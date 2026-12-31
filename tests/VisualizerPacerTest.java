@@ -70,9 +70,18 @@ public final class VisualizerPacerTest {
         VisualizerPacer responsive=new VisualizerPacer(0,60,60,true);
         time=1_000_000_000L;
         for(int i=0;i<65;i++){responsive.frame(time);time+=33_333_334L;}
-        check(responsive.rate()==30,"sustained misses pick even half-refresh, not uneven 45");
-        for(int i=0;i<300;i++){responsive.frame(time);time+=16_666_667L;}
-        check(responsive.rate()==60,"prompt return to full refresh");
+        check(responsive.rate()==60 && responsive.reducedDetail(),"sustained misses first reduce detail at full refresh");
+        for(int i=0;i<65;i++){responsive.frame(time);time+=33_333_334L;}
+        check(responsive.rate()==30 && responsive.reducedDetail(),"continued misses choose even half-refresh");
+        check(responsive.limitReason().equals("display callback pressure"),"explicit reason");
+        for(int i=0;i<420;i++){responsive.frame(time);time+=16_666_667L;}
+        check(responsive.rate()==60 && responsive.reducedDetail(),"recover full refresh before detail");
+        for(int i=0;i<420;i++){responsive.frame(time);time+=16_666_667L;}
+        check(responsive.rate()==60 && !responsive.reducedDetail(),"stable full-detail recovery");
+        responsive.setPlaybackCap(24);
+        check(responsive.rate()==24 && responsive.reducedDetail() && responsive.limitReason().equals("audio protection"),"audio fault cap remains immediate");
+        responsive.setPlaybackCap(60);
+        check(responsive.rate()==60,"audio guard recovery restores full cadence");
         VisualizerPacer safe=new VisualizerPacer(0,60,30);
         check(safe.rate()==30,"auto respects ceiling");
         VisualizerPacer manual=new VisualizerPacer(60,60);

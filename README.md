@@ -28,9 +28,9 @@ Native AirPlay audio receiver with album artwork, real-time visualizers and resp
 
 ## Get started
 
-**Documented release:** [v0.13.2](https://github.com/The-Power-0/PowerCast/releases/tag/v0.13.2). Install the signed APK, open PowerCast and choose your room in the sender's AirPlay picker. Physical display cadence and external HDMI lighting timing remain device-dependent.
+**Documented release:** [v0.13.3](https://github.com/The-Power-0/PowerCast/releases/tag/v0.13.3). Install the signed APK, open PowerCast and choose your room in the sender's AirPlay picker. Physical display cadence and external HDMI lighting timing remain device-dependent.
 
-PowerCast 0.13.2 measures up to about 86 PCM spectra per second during continuous receiving and targets supported display refresh up to 60 FPS; sustained hardware cadence and Govee timing still need physical validation.
+PowerCast 0.13.3 retains up to about 86 PCM spectra per second and a supported display target up to 60 FPS, adds adaptive visual headroom, holds reliable tempo through short detection gaps, and reduces perimeter complexity before lowering frame rate. Sustained hardware cadence and Govee timing still need physical validation.
 
 ## Documentation
 

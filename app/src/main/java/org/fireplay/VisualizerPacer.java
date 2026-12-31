@@ -11,6 +11,15 @@ public final class VisualizerPacer {
     private final boolean preferSmooth;
     private int rate, playbackCap=60, samples, late, healthyWindows;
     private long next, lastVsync, windowStart;
+    private boolean lowDetail;
+    public boolean reducedDetail(){return preferSmooth&&(lowDetail||playbackCap<maxRate);}
+    public String limitReason(){
+        if(playbackCap<rate)return "audio protection";
+        if(requested!=AUTO&&rate<maxRate)return "selected FPS";
+        if(rate<maxRate)return "display callback pressure";
+        if(reducedDetail())return "reduced detail";
+        return maxRate<60?"display / mode ceiling":"full refresh";
+    }
     public VisualizerPacer(int requested, float displayHz) { this(requested, displayHz, 60); }
     public VisualizerPacer(int requested, float displayHz, int ceiling) { this(requested,displayHz,ceiling,false); }
     public VisualizerPacer(int requested, float displayHz, int ceiling,boolean preferSmooth) {
@@ -49,17 +58,27 @@ public final class VisualizerPacer {
                 if (nanos - windowStart >= 2_000_000_000L) {
                     // Drop only after a sustained load, recover slowly.
                     if (samples >= 15 && late * (preferSmooth?3:5) >= samples) {
-                        int lower = Math.min(rate, 15);
-                        if(preferSmooth && displayRate==60)lower=rate>30?30:15;
-                        else for (int level : LEVELS) if (level < rate) lower = Math.max(lower, level);
-                        change(lower); healthyWindows = 0;
+                        // First try cheaper drawing at the existing refresh;
+                        // only sustained pressure in that mode reduces FPS.
+                        if(preferSmooth&&!lowDetail)lowDetail=true;
+                        else {
+                            int lower = Math.min(rate, 15);
+                            if(preferSmooth && displayRate==60)lower=rate>30?30:15;
+                            else for (int level : LEVELS) if (level < rate) lower = Math.max(lower, level);
+                            change(lower);
+                        }
+                        healthyWindows = 0;
                     } else if (samples >= 15 && late * 20 <= samples) {
                         if (playbackCap < maxRate) healthyWindows=0;
-                        else if (++healthyWindows >= (preferSmooth?2:5)) {
-                            int higher = maxRate;
-                            if(preferSmooth && displayRate==60)higher=Math.min(maxRate,rate<30?30:60);
-                            else for (int level : LEVELS) if (level > rate) { higher = Math.min(maxRate, level); break; }
-                            change(higher); healthyWindows = 0;
+                        else if (++healthyWindows >= (preferSmooth?(rate<maxRate?2:3):5)) {
+                            if(preferSmooth&&rate>=maxRate)lowDetail=false;
+                            else {
+                                int higher = maxRate;
+                                if(preferSmooth && displayRate==60)higher=Math.min(maxRate,rate<30?30:60);
+                                else for (int level : LEVELS) if (level > rate) { higher = Math.min(maxRate, level); break; }
+                                change(higher);
+                            }
+                            healthyWindows = 0;
                         }
                     } else healthyWindows = 0;
                     samples = late = 0; windowStart = nanos;

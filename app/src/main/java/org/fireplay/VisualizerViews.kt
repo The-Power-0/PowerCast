@@ -99,6 +99,9 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
     private var drawCount = 0
     private var measuredFps = 0f
     private var lastDraw = 0L
+    private var reducedDetail = false
+    fun setReducedDetail(reduced: Boolean){reducedDetail=reduced}
+    fun reactivityDiagnostics(): String = "Detail: ${if(reducedDetail) "adaptive" else "full"} · Tempo: ${lighting.tempo.displayedBpm.toInt()} BPM${if(lighting.tempo.holding) " (held)" else ""}\nMeter headroom: ${(lighting.meterScale*100).toInt()}% scale · Raw clipped bands: ${lighting.clippedBands}/24"
 
     fun drawRate(): String = if(android.os.SystemClock.uptimeMillis()-lastDraw>1100 || measuredFps<=0) "Idle / measuring"
         else String.format(java.util.Locale.US,"%.1f FPS (draw calls)",measuredFps)
@@ -175,8 +178,8 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         invalidate()
     }
     fun partyStatus(): String = hosting.look().name.lowercase().replaceFirstChar { it.uppercase() }
-    fun trackChanged(){lighting.tempo.reset()}
-    fun reset(){hosting.reset();signal.reset();lighting.reset();drawWindow=0;drawCount=0;measuredFps=0f;invalidate()}
+    fun trackChanged(){lighting.tempo.trackChanged(android.os.SystemClock.uptimeMillis());lighting.resetMeters()}
+    fun reset(){hosting.reset();signal.reset();lighting.reset();reducedDetail=false;drawWindow=0;drawCount=0;measuredFps=0f;invalidate()}
     fun frame(samples: FloatArray, receiving: Boolean, time: Long, beatAt: Long, minorAt: Long,
               kickAt: Long,hatAt: Long,holdMs: Int,bpm: Int,confidence: Int) {
         hosting.update(samples,receiving,time,beatAt)
@@ -193,9 +196,12 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
         val offset=if(top)0 else railTiles
         // Adjacent opaque tiles touch exactly at integer pixels, with no
         // gaps or expensive alpha-blended cores; hue shifts continuously.
-        for(i in 0 until railTiles){
+        val step=if(reducedDetail)2 else 1
+        var i=0
+        while(i<railTiles){
             paint.color=palette.color(railAngles[offset+i],turn,gain)
-            c.drawRect(tileEdges[i].toFloat(),y0,tileEdges[i+1].toFloat(),y1,paint)
+            c.drawRect(tileEdges[i].toFloat(),y0,tileEdges[i+step].toFloat(),y1,paint)
+            i+=step
         }
     }
     private fun sideMeters(c: Canvas,w: Float,h: Float,turn: Int){
@@ -209,7 +215,7 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
                 val level=lighting.meters[band]
                 val d=VisualizerGeometry.goveeSideDepth(t,level)
                 val extent=VisualizerGeometry.goveeSlotHeight(slot,level)*.5f
-                paint.color=palette.color(sideAngles[band],turn,PartyEdgePalette.sideGain(power,level))
+                paint.color=palette.color(sideAngles[band],turn,PartyEdgePalette.sideGain(power,lighting.meterCues[band]))
                 c.drawRect(if(side==0)0f else w-d,y-extent,if(side==0)d else w,y+extent,paint)
             }
         }
@@ -224,7 +230,7 @@ class PartyRingVisualizerView(context: Context, attrs: AttributeSet?) : View(con
             val level=lighting.meters[i]
             if(level<.012f)continue
             val x=margin+(i+.5f)*span
-            paint.color=palette.color(spectrumAngles[i],turn,lighting.meterLight*(.26f+.74f*level))
+            paint.color=palette.color(spectrumAngles[i],turn,lighting.meterLight*(.26f+.74f*lighting.meterCues[i]))
             c.drawRect(x-bar*.5f,baseline-maxHeight*level,x+bar*.5f,baseline,paint)
         }
     }

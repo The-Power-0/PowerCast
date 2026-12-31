@@ -1,7 +1,7 @@
-# PowerCast 0.13.2 — High-Frequency Party Engine
+# PowerCast 0.13.3 — Consistent Reactivity
 
-- Adaptive PCM FFT hop shortened from 768 to 512 samples (11.6 ms at 44.1 kHz, ~86 measured spectra/sec when continuously receiving audio). Normal-priority analysis worker polls every 10 ms while active; bounded four-hop/3 ms processing remains off the audio and UI threads.
-- Preallocated native batch queue keeps every analyzed spectrum. Timestamped presentation history interpolates real neighboring measurements on display vsync, with no added audio delay, no fabricated beat triggers, and no interpolation across silence or underruns. Future AAudio prefill bursts are retained instead of being mistaken for stale backlog.
-- Fast attack/release for the spectrum and edge geometry; independent longer brightness cues retain Govee visibility. Existing four-color artwork palette and layout preserved.
-- Every available full-refresh vsync can draw (up to supported 60 FPS). Sustained missed callbacks use even half-refresh rather than uneven 45 on 60 Hz TVs; audio fault fallback remains immediate with quicker recovery after clean samples. Diagnostics show PCM update Hz, queued presentation frames, reported display Hz, render target and measured draws.
-- Existing resilient audio buffering, spatial processing, package and signing identity preserved. Real sustained frame rate and external HDMI/Govee timing require device validation.
+- Adaptive visual headroom: a slow peak envelope and soft-knee meter geometry preserve independent frequency movement on loud masters. Separate HDMI brightness envelopes retain the original lighting strength.
+- Hold the last credible, accent-backed tempo for up to eight seconds through temporary detection gaps. Brief PCM scheduling gaps freeze rather than erase the sweep; sustained silence and track changes reset evidence. No synthesized beat events.
+- Party Auto reduces perimeter tile count from 32 to 16 per rail before lowering FPS for persistent missed vsyncs. Recover full cadence first, then restore full detail; manual FPS and immediate audio-fault caps remain respected.
+- Diagnostics now report pacing policy, detail mode, displayed/held BPM and original clipped-band count alongside PCM capture rate and measured draw cadence.
+- The existing layout, palette, native analysis, resilient playback buffers, application ID and signing setup are unchanged. Physical 60 FPS and Govee response still require validation on the target Fire TV.

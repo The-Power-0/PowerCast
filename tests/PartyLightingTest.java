@@ -69,6 +69,42 @@ public class PartyLightingTest {
         }
         check(c.displayedBpm>115&&c.displayedBpm<125,"legacy real accent estimate");
         float paused=c.angle;c.update(17000,false,120,1000,-1,1);check(c.angle==paused,"silence freezes gradient");
+        PartyTempoClock hold=new PartyTempoClock();
+        long base=20000;
+        for(int i=0;i<180;i++){
+            long t=base+i*16;long at=base+((t-base)/500)*500;
+            hold.update(t,true,120,950,PartyBeatTimeline.pack(at,PartyBeatTimeline.ACCENT,800),1);
+        }
+        float prior=hold.angle;
+        for(int i=0;i<250;i++)hold.update(base+2880+i*16,true,0,0,-1,1);
+        check(hold.holding&&hold.displayedBpm>115&&angular(prior,hold.angle)>0,"confidence dropout retains measured tempo");
+        hold.update(base+6900,false,0,0,-1,1);
+        hold.update(base+6916,true,0,0,-1,1);
+        check(hold.displayedBpm>115,"one missing frame does not erase tempo");
+        for(int i=0;i<700;i++)hold.update(base+6932+i*16,true,120,950,-1,1);
+        check(!hold.holding&&hold.displayedBpm<.25f,"no indefinite renewal on stale confidence");
+        hold.trackChanged(base+20000);
+        hold.update(base+20016,true,120,950,PartyBeatTimeline.pack(base+19990,PartyBeatTimeline.ACCENT,800),1);
+        check(hold.displayedBpm==0,"old track accent is rejected");
+        hold.update(base+20032,true,120,950,PartyBeatTimeline.pack(base+20032,PartyBeatTimeline.ACCENT,800),1);
+        hold.update(base+20100,false,0,0,-1,1);
+        hold.update(base+20620,false,0,0,-1,1);
+        check(hold.displayedBpm==0&&!hold.holding,"sustained silence resets evidence");
+
+        // A heavily mastered section used to pin both bands at 1.0.
+        PartyLighting loud=new PartyLighting(); PartyEngine le=hype(); PartySignal ls=new PartySignal();
+        float[] dense=new float[26];dense[24]=.3f;dense[25]=.4f;
+        dense[0]=.85f;dense[1]=.65f;dense[14]=.1f;
+        for(int i=0;i<180;i++)update(loud,ls,le,dense,true,30000+i*16,-1,-1,-1,0,0);
+        check(loud.clippedBands==2&&loud.meterScale<1,"adaptive headroom recognizes original clipping");
+        check(loud.meters[0]>loud.meters[1]&&loud.meters[0]<.95f,"strong bands retain visual contrast");
+        float beforeDrop=loud.meters[0];
+        dense[0]=.48f;
+        for(int i=0;i<10;i++)update(loud,ls,le,dense,true,32900+i*16,-1,-1,-1,0,0);
+        check(loud.meters[0]<beforeDrop-.08f,"fast real-band drop remains visible");
+        check(loud.meterCues[1]>.98f&&loud.meters[14]>0&&loud.meters[2]==0,"bright HDMI cue independent of geometry and band isolation");
+        loud.resetMeters();
+        check(loud.meterScale==1&&loud.meterCues[1]==0&&loud.meters[1]==0,"reset clears previous track gain");
         for(int i=0;i<120;i++)update(l,s,e,pcm,false,now+=16,-1,-1,-1,0,0);
         check(l.hatLight<.001&&l.bassLight<.001&&l.meterLight<.001,"silence decays");
         e.configure(PartyEngine.Atmosphere.HYPE,0,false,PartyEngine.Look.FLUID);
