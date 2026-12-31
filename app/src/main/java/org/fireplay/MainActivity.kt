@@ -40,7 +40,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         @JvmStatic external fun nativeVisualizerOverruns(): Int
         @JvmStatic external fun nativeVisualizerTiming(): Long
         @JvmStatic external fun nativeSetAudioProfile(profile: Int)
-        @JvmStatic external fun nativeSetSpatial(mode: Int, strength: Int, bassBoost: Boolean)
+        @JvmStatic external fun nativeSetSpatial(mode: Int, strength: Int, bassMode: Int)
         @JvmStatic external fun nativeAudioStats(): LongArray
         @JvmStatic external fun nativeGetTxtRecordsAirplay(): Map<String, String>
         @JvmStatic external fun nativeGetTxtRecordsRaop(): Map<String, String>

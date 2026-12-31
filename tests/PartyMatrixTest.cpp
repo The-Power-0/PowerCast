@@ -19,7 +19,7 @@ static Pcm tone(double hz, int amplitude=5000, int seconds=2, bool anti=false) {
     }
     return p;
 }
-static void run(SpatialAudio& s,Pcm& p,int mode,int strength=100,bool bass=false,bool mirror=false,size_t chunk=337) {
+static void run(SpatialAudio& s,Pcm& p,int mode,int strength=100,int bass=BASS_FLAT,bool mirror=false,size_t chunk=337) {
     for (size_t i=0;i<p.size()/2;i+=chunk)
         s.process(p.data()+i*2,std::min(chunk,p.size()/2-i),spatial_config(mode,strength,bass),mirror);
 }
@@ -61,6 +61,44 @@ int main() {
         assert(project(wet).side==0);
         assert(hz<100 ? gain>1.30 && gain<1.60 : gain>0.99 && gain<1.04);
     }
+    // Reduction is a separate shelf that leaves upper frequencies and
+    // matrix phase relationships intact, in all three UI playback profiles.
+    for (int mode : {STEREO,MUSIC,PARTY}) {
+        for (int hz : {35,80,1000,6000}) {
+            auto flat=tone(hz), cut=flat;
+            dsp.reset();run(dsp,flat,mode);
+            dsp.reset();run(dsp,cut,mode,100,BASS_REDUCTION);
+            const double gain=project(cut).mid/project(flat).mid;
+            std::cout<<mode<<" "<<hz<<" Hz reduction "<<20*std::log10(gain)<<" dB\n";
+            assert(hz<100 ? gain>0.48 && gain<0.67 : gain>0.96 && gain<1.01);
+            if(mode!=PARTY) assert(project(cut).side==0);
+        }
+    }
+    // A bass-heavy, nearly full-scale recording should have measurable
+    // headroom even in Party, and no saturation in stable reduced output.
+    for(int mode : {STEREO,MUSIC,PARTY}) {
+        auto flat=tone(35,30000), cut=flat;
+        dsp.reset();run(dsp,flat,mode);
+        dsp.reset();run(dsp,cut,mode,100,BASS_REDUCTION);
+        std::cout<<mode<<" loud bass ratio "<<project(cut).mid/project(flat).mid<<"\n";
+        assert(project(cut).mid < project(flat).mid*(mode==PARTY?0.97:0.85));
+        for(size_t i=rate*2;i<cut.size();++i) assert(std::abs(int(cut[i]))<=30938);
+        auto off=tone(613,5000,3), dry=off;
+        run(dsp,off,STEREO);assert(std::equal(off.begin()+rate*2,off.end(),dry.begin()+rate*2));
+    }
+    // Boost/Reduction/Flat live switching is chunk invariant, with no
+    // restart at the signed mix's zero crossing.
+    auto switch_input=tone(80,18000,3), whole=switch_input, chunks=switch_input;
+    dsp.reset();SpatialAudio other;
+    for (int part=0;part<3;++part) {
+        const int bass=(part+1)%3;
+        dsp.process(whole.data()+rate*2*part,rate,spatial_config(PARTY,100,bass));
+        for(int pos=0;pos<rate;pos+=337)
+            other.process(chunks.data()+2*(rate*part+pos),std::min(337,rate-pos),spatial_config(PARTY,100,bass));
+    }
+    assert(whole==chunks);
+    auto mirror_cut=switch_input;
+    run(dsp,mirror_cut,PARTY,100,BASS_REDUCTION,true);assert(mirror_cut==switch_input);
     // Distinct left/right information is not thrown away; its difference
     // remains even when mid is exactly zero (anti-phase source).
     auto pure_side=tone(613,5000,2,true);
@@ -97,7 +135,7 @@ int main() {
     for(int i=0;i<80;++i) {
         auto block=tone(1200,31000,1);
         block.resize(352*2);
-        run(dsp,block,i%3==0?PARTY:i%3==1?MUSIC:STEREO,100,i%2==0);
+        run(dsp,block,i%3==0?PARTY:i%3==1?MUSIC:STEREO,100,i%3);
     }
     dsp.reset();auto bypass=loud;run(dsp,bypass,STEREO);assert(bypass==loud);
     std::cout<<"PowerCast Party matrix: PASS (mono surround cues, bass shelf, intensity, "

@@ -134,8 +134,9 @@ int main() {
         assert(decoded==352);
     }
     const auto unprocessed=expected;
-    for (const int mode : {pc_audio::MUSIC, pc_audio::PARTY}) {
-        const bool bass = mode == pc_audio::PARTY;
+    for (int test=0; test<3; ++test) {
+        const int mode = test == 0 ? pc_audio::MUSIC : pc_audio::PARTY;
+        const int bass = test == 0 ? pc_audio::BASS_FLAT : test == 1 ? pc_audio::BASS_BOOST : pc_audio::BASS_REDUCTION;
         expected = unprocessed;
         pc_audio::SpatialAudio reference;
         reference.process(expected.data(),expected.size()/2,pc_audio::spatial_config(mode,100,bass));

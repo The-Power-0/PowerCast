@@ -1,0 +1,1 @@
+New Bass mode selector: Flat, Bass Boost and Bass Reduction (-6 dB low shelf). Applies to all three playback profiles with live switching and linked peak protection.

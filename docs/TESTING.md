@@ -111,3 +111,9 @@ The host passive sum/difference projection measures encoded cues; it is not a mo
 - [ ] Try Stereo with Bass Boost independently on/off; check center and rear cues in both matrix profiles and confirm no bass boost when disabled. For pre-encoded matrix material, use Stereo without EQ.
 - [ ] Confirm post-write visualizer timing and Govee cues with Party enabled, rapid mode changes, pause/seek, flush, and mirroring (dry bypass). Compare physical Fire TV CPU, XRuns, PCM drops and achieved frame cadence against Stereo during prolonged playback.
 - [ ] Host projections are not physical decoded speaker-level measurements. The original Pro Logic rear channel is band-limited mono; equal full-band speaker volume cannot be guaranteed.
+
+## 0.14.1 bass mode hardware validation
+- [ ] Upgrade: previously enabled Bass Boost migrates to Boost; disabled/missing preference becomes Flat. Stereo/Surround/Party and intensity persist.
+- [ ] Settings → Audio → Bass mode: switch Flat, Bass Boost and Bass Reduction during playback in each audio profile. Verify selection persists without restarting the output or disconnecting AirPlay.
+- [ ] Compare Bass Reduction to Flat and Boost on bass-heavy music with matched receiver volume. Start moderately; stop raising the volume if any speaker or amplifier distortion occurs. Verify mid/high clarity, lower bass load and stable matrix imaging. No EQ setting guarantees safe amplifier output.
+- [ ] Confirm mirror bypass and seek/flush/reset behavior, and that Party lighting remains synchronous.

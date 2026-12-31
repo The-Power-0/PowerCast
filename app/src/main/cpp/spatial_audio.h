@@ -10,10 +10,10 @@
 namespace pc_audio {
 enum SpatialMode { STEREO = 0, NATURAL = 1, MUSIC = 2, CONCERT = 3, CINEMA = 4, PARTY = 5 };
 
-constexpr int kBassBoost = 1 << 16;
-inline int spatial_config(int mode, int strength, bool bass = false) {
+enum BassMode { BASS_FLAT = 0, BASS_BOOST = 1, BASS_REDUCTION = 2 };
+inline int spatial_config(int mode, int strength, int bass = BASS_FLAT) {
     return std::clamp(mode, 0, static_cast<int>(PARTY)) * 256 + std::clamp(strength, 50, 150) +
-        (bass ? kBassBoost : 0);
+        (std::clamp(bass, 0, 2) << 16);
 }
 
 class AmbienceAudio {
@@ -124,7 +124,7 @@ class PartyMatrix {
     };
     float hist_l_[256]{}, hist_r_[256]{}, hist_mid_[256]{};
     int pos_ = 0;
-    float bass_l_ = 0, bass_r_ = 0;
+    float bass_l_ = 0, bass_r_ = 0, cut_l_ = 0, cut_r_ = 0;
     float party_mix_ = 0, bass_mix_ = 0, surround_gain_ = 0, limit_ = 1;
     static float clean(float v) { return std::abs(v) < 1e-15f ? 0.0f : v; }
     static float follow(float old, float in, float a) { return clean(old + a*(in-old)); }
@@ -138,22 +138,33 @@ class PartyMatrix {
 public:
     void reset() { *this = PartyMatrix{}; }
 
-    void process(int16_t* pcm, size_t frames, bool party, int strength, bool bass) {
+    void process(int16_t* pcm, size_t frames, bool party, int strength, int bass) {
         if (!party && !bass && party_mix_ == 0 && bass_mix_ == 0 && limit_ == 1) return;
         constexpr float max_pcm = 32767.0f/32768.0f;
         constexpr float wet_ceiling = 0.94406f; // -0.5 dBFS sample peak margin
         const float target_surround = 1.25f * static_cast<float>(strength)*0.01f;
         for (size_t i=0; i<frames; ++i) {
             party_mix_ = ramp(party_mix_, party ? 1.0f : 0.0f);
-            bass_mix_ = ramp(bass_mix_, bass ? 1.0f : 0.0f);
+            bass_mix_ = ramp(bass_mix_, bass == BASS_REDUCTION ? -1.0f : bass == BASS_BOOST ? 1.0f : 0.0f);
             if (party) surround_gain_ = follow(surround_gain_, target_surround, 0.0012f);
             float l = pcm[2*i]/32768.0f, r = pcm[2*i+1]/32768.0f;
             // First-order low shelf (+4 dB DC, rolling off above ~105 Hz).
             // Identical filters on both channels preserve stereo phase cues.
             bass_l_ = follow(bass_l_, l, 0.01485f);
             bass_r_ = follow(bass_r_, r, 0.01485f);
-            l += 0.585f*bass_mix_*bass_l_;
-            r += 0.585f*bass_mix_*bass_r_;
+            // Reduction is a separate -6 dB DC low shelf (~175 Hz).
+            // Subtract the filtered low end before encoding, reducing amp
+            // demand from both direct and center/rear mono contributions.
+            // Keep each filter warm for smooth, mutually exclusive EQ modes.
+            cut_l_ = follow(cut_l_, l, 0.02463f);
+            cut_r_ = follow(cut_r_, r, 0.02463f);
+            if (bass_mix_ >= 0) {
+                l += 0.585f*bass_mix_*bass_l_;
+                r += 0.585f*bass_mix_*bass_r_;
+            } else {
+                l += 0.5f*bass_mix_*cut_l_;
+                r += 0.5f*bass_mix_*cut_r_;
+            }
             // Keep aligned front signals and a common mix in a bounded
             // history. The two-block-independent FIR creates phase cues
             // from 100 Hz to 7 kHz without duplicating coherent mono directly.
@@ -177,16 +188,17 @@ public:
             // Linked, sample-peak limiter: same gain on both channels to
             // retain the matrix information, zero lookahead, slow recovery.
             // Do not attenuate unprocessed PCM when fully bypassed.
-            const bool wet = party_mix_ > 0 || bass_mix_ > 0;
+            const float wet_amount = std::max(party_mix_, std::abs(bass_mix_));
+            const bool wet = wet_amount > 0;
             const float peak = std::max(std::abs(l),std::abs(r));
-            const float ceiling = max_pcm - (max_pcm-wet_ceiling)*std::max(party_mix_,bass_mix_);
+            const float ceiling = max_pcm - (max_pcm-wet_ceiling)*wet_amount;
             const float wanted = wet && peak > ceiling ? ceiling/peak : 1.0f;
             limit_ = wanted < limit_ ? wanted : std::min(wanted, limit_ + 0.00032f*(1.0f-limit_));
             if (limit_ > 0.99995f && wanted == 1.0f) limit_ = 1.0f;
-            if (!wet && limit_ == 1.0f) {
+            if (!party && bass == BASS_FLAT && !wet && limit_ == 1.0f) {
                 reset();
                 // If both ramps finished, remaining samples are bit-exact.
-                if (!party && !bass) return;
+                return;
             }
             pcm[2*i] = pcm16(l*limit_);
             pcm[2*i+1] = pcm16(r*limit_);
@@ -207,7 +219,7 @@ public:
         const int mode = (config >> 8) & 0xff;
         const int strength = std::clamp(config & 0xff, 50, 150);
         ambience_.process(pcm, frames, spatial_config(mode == PARTY ? STEREO : mode, strength));
-        party_.process(pcm, frames, mode == PARTY, strength, (config & kBassBoost) != 0);
+        party_.process(pcm, frames, mode == PARTY, strength, (config >> 16) & 0x03);
     }
 };
 } // namespace pc_audio

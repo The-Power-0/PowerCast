@@ -36,11 +36,18 @@ object AudioPreferences {
     fun spatialStrength(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getInt("spatial_strength", 100).let { if (it in spatialStrengths) it else 100 }
 
-    fun bassBoost(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getBoolean("bass_boost", false)
+    val bassLabels = arrayOf("Flat", "Bass Boost", "Bass Reduction")
+    fun bassMode(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains("bass_mode")) {
+            val migrated = if (prefs.getBoolean("bass_boost", false)) 1 else 0
+            prefs.edit().putInt("bass_mode", migrated).apply()
+        }
+        return prefs.getInt("bass_mode", 0).coerceIn(0, bassLabels.lastIndex)
+    }
 
     fun applySpatial(context: Context) =
-        MainActivity.nativeSetSpatial(nativeSpatialModes[spatialMode(context)], spatialStrength(context), bassBoost(context))
+        MainActivity.nativeSetSpatial(nativeSpatialModes[spatialMode(context)], spatialStrength(context), bassMode(context))
 
     fun setSpatial(context: Context, mode: Int, strength: Int) {
         val m = mode.coerceIn(0, spatialLabels.lastIndex)
@@ -50,9 +57,9 @@ object AudioPreferences {
         applySpatial(context)
     }
 
-    fun setBassBoost(context: Context, enabled: Boolean) {
+    fun setBassMode(context: Context, mode: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("bass_boost", enabled).apply()
+            .putInt("bass_mode", mode.coerceIn(0, bassLabels.lastIndex)).apply()
         applySpatial(context)
     }
 }

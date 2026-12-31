@@ -625,9 +625,9 @@ class NowPlayingDisplay(private val activity: Activity) {
                         {AudioPreferences.spatialStrength(activity)},::percent){
                         AudioPreferences.setSpatial(activity,AudioPreferences.spatialMode(activity),it)
                     },
-                    toggleRow("Bass Boost","Adds a gentle low-frequency shelf with linked peak protection in any profile.",
-                        {AudioPreferences.bassBoost(activity)}) {
-                        AudioPreferences.setBassBoost(activity,!AudioPreferences.bassBoost(activity))
+                    choiceRow("Bass mode","Flat, +4 dB boost, or -6 dB low-bass reduction for higher-volume playback. Works in any profile.",
+                        {AudioPreferences.bassLabels.toList()},{AudioPreferences.bassMode(activity)}) {
+                        AudioPreferences.setBassMode(activity,it)
                     }
                 )
             },
