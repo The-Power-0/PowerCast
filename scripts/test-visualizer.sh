@@ -43,7 +43,13 @@ vis=(app/src/main/cpp/visualizer.cpp app/src/main/cpp/party_intelligence.cpp)
 # Original matrix-compatible DSP and passive decode projection tests.
 "${CXX:-g++}" -std=c++17 -O2 "${san[@]}" -Wall -Wextra -Werror -Iapp/src/main/cpp \
     tests/SpatialAudioTest.cpp -o "$out/spatial-audio-test"
+
 "$out/spatial-audio-test"
+
+# Party full-mix quadrature projection and independent bass boost.
+"${CXX:-g++}" -std=c++17 -O2 "${san[@]}" -Wall -Wextra -Werror -Iapp/src/main/cpp \
+    tests/PartyMatrixTest.cpp -o "$out/party-matrix-test"
+"$out/party-matrix-test"
 
 
 # Exercise the real vendored codec, not just the deterministic Android stub.

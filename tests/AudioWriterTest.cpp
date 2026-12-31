@@ -134,30 +134,34 @@ int main() {
         assert(decoded==352);
     }
     const auto unprocessed=expected;
-    pc_audio::SpatialAudio reference;
-    reference.process(expected.data(),expected.size()/2,pc_audio::spatial_config(pc_audio::MUSIC,100));
-    assert(expected!=unprocessed);
-    const auto start=count();
-    fireplay_audio_set_spatial(pc_audio::MUSIC,100);
-    fireplay_audio_init();
-    short_once=1; zero_writes=2;
-    for (int i=0;i<packets;++i) push(200);
-    wait_for([&]{return count()==start+352*packets;});
-    {
-        std::lock_guard<std::mutex> lock(capture_lock);
-        assert(std::equal(expected.begin(),expected.end(),captured.begin()+start*2));
+    for (const int mode : {pc_audio::MUSIC, pc_audio::PARTY}) {
+        const bool bass = mode == pc_audio::PARTY;
+        expected = unprocessed;
+        pc_audio::SpatialAudio reference;
+        reference.process(expected.data(),expected.size()/2,pc_audio::spatial_config(mode,100,bass));
+        assert(expected!=unprocessed);
+        const auto start=count();
+        fireplay_audio_set_spatial(mode,100,bass);
+        fireplay_audio_init();
+        short_once=1; zero_writes=2;
+        for (int i=0;i<packets;++i) push(200);
+        wait_for([&]{return count()==start+352*packets;});
+        {
+            std::lock_guard<std::mutex> lock(capture_lock);
+            assert(std::equal(expected.begin(),expected.end(),captured.begin()+start*2));
+        }
+        fireplay_audio_flush();
+        const auto after_flush=count();
+        for (int i=0;i<packets;++i) push(200);
+        wait_for([&]{return count()==after_flush+352*packets;});
+        {
+            std::lock_guard<std::mutex> lock(capture_lock);
+            assert(std::equal(expected.begin(),expected.end(),captured.begin()+after_flush*2));
+        }
+        fireplay_audio_shutdown();
+        fireplay_audio_set_spatial(pc_audio::STEREO,100,0);
+        assert(opened.load()==closed.load());
     }
-    fireplay_audio_flush();
-    const auto after_flush=count();
-    for (int i=0;i<packets;++i) push(200);
-    wait_for([&]{return count()==after_flush+352*packets;});
-    {
-        std::lock_guard<std::mutex> lock(capture_lock);
-        assert(std::equal(expected.begin(),expected.end(),captured.begin()+after_flush*2));
-    }
-    fireplay_audio_shutdown();
-    fireplay_audio_set_spatial(pc_audio::STEREO,100);
-    assert(opened.load()==closed.load());
     // Stress the post-write tap with pre-write FIFO overflow: queued
     // discards cannot reset its epoch; real flushes must still reset it.
     powercast_visualizer_enable(true);

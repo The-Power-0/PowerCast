@@ -566,7 +566,9 @@ void fireplay_audio_push_aac_eld(const uint8_t *encoded, int length) {
     }
 }
 
-void fireplay_audio_set_spatial(int mode, int strength) { spatial.store(spatial_config(mode, strength)); }
+void fireplay_audio_set_spatial(int mode, int strength, int bass_boost) {
+    spatial.store(spatial_config(mode, strength, bass_boost != 0));
+}
 void fireplay_audio_set_profile(int value) { profile.store(std::clamp(value, 0, 2)); }
 int fireplay_audio_delay_ms() { return delay.load(); }
 void fireplay_audio_stats(int64_t stats[PC_AUDIO_STATS]) {

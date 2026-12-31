@@ -462,8 +462,8 @@ Java_org_fireplay_MainActivity_nativeVisualizerTiming(JNIEnv *, jclass) {
 }
 
 JNIEXPORT void JNICALL
-Java_org_fireplay_MainActivity_nativeSetSpatial(JNIEnv *, jclass, jint mode, jint strength) {
-    fireplay_audio_set_spatial(mode, strength);
+Java_org_fireplay_MainActivity_nativeSetSpatial(JNIEnv *, jclass, jint mode, jint strength, jboolean bass_boost) {
+    fireplay_audio_set_spatial(mode, strength, bass_boost == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL

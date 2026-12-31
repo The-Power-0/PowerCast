@@ -102,3 +102,12 @@ The host passive sum/difference projection measures encoded cues; it is not a mo
 - [ ] Try vivid, monochrome and neutral covers: the perimeter uses a few coherent artwork hues, stays saturated at the exact picture edges, flows smoothly with real energy and stops flowing on silence. No center tint or discontinuous blocks.
 - [ ] Confirm real kicks/snare attacks make top and bottom change to the same chromatic accent for roughly 90 ms, then blend back smoothly. Check actual Govee response on multiple tracks, and compare to the display itself before tuning delay.
 - [ ] Compare measured presentation cadence and output diagnostics on Fire TV 4K Plus and Lite, with Auto/60 and 30 FPS. No new audio drops; no per-frame bitmap or full-screen glow passes.
+
+
+## 0.14.0 Party matrix hardware validation
+- [ ] Upgrade over 0.13.3: check Stereo remains default; any old enhanced spatial preference migrates to Surround, previous intensity survives, Bass Boost defaults off, and both new choices persist through restart.
+- [ ] Settings → Audio → Audio profile: cycle Stereo, Pro Logic Surround, Pro Logic Party using the Fire TV remote. Toggle Bass Boost and 50/100/150% surround intensity during music; audio must continue without receiver reconnect or output stream restart.
+- [ ] With the Pioneer VSX-D307 in Pro Logic, balance speakers with its test tone. Send stereo PCM unchanged through the Sync Box, TV and DAC; disable extra TV audio effects. Start at moderate volume. Compare center, front and both rear speakers with mono and stereo source material, and listen for steering/pumping, cancellation, excessive bass, distortion or dropouts.
+- [ ] Try Stereo with Bass Boost independently on/off; check center and rear cues in both matrix profiles and confirm no bass boost when disabled. For pre-encoded matrix material, use Stereo without EQ.
+- [ ] Confirm post-write visualizer timing and Govee cues with Party enabled, rapid mode changes, pause/seek, flush, and mirroring (dry bypass). Compare physical Fire TV CPU, XRuns, PCM drops and achieved frame cadence against Stereo during prolonged playback.
+- [ ] Host projections are not physical decoded speaker-level measurements. The original Pro Logic rear channel is band-limited mono; equal full-band speaker volume cannot be guaranteed.

@@ -617,13 +617,17 @@ class NowPlayingDisplay(private val activity: Activity) {
                         {if(autoSync)intArrayOf(-200,-150,-100,-75,-50,-25,0,25,50,75,100,125,150,200,250,300,400,500)
                          else intArrayOf(0,25,50,75,100,125,150,200,250,300,400,500)},
                         {syncOffset},{if(it>0)"+$it ms" else "$it ms"}){syncOffset=it;stopVisualizer();applySettings()},
-                    choiceRow("Spatial audio","Matrix-compatible stereo for surround receivers; not discrete 5.1.",
+                    choiceRow("Audio profile","Stereo, natural matrix ambience, or full-room Party mix. Use Pro Logic on the receiver for surround.",
                         {AudioPreferences.spatialLabels.toList()},{AudioPreferences.spatialMode(activity)}){
                         AudioPreferences.setSpatial(activity,it,AudioPreferences.spatialStrength(activity))
                     },
-                    intRow("Surround intensity","Applies to enabled spatial profiles.",{AudioPreferences.spatialStrengths},
+                    intRow("Surround intensity","Adjusts the rear-channel cue in either Pro Logic profile.",{AudioPreferences.spatialStrengths},
                         {AudioPreferences.spatialStrength(activity)},::percent){
                         AudioPreferences.setSpatial(activity,AudioPreferences.spatialMode(activity),it)
+                    },
+                    toggleRow("Bass Boost","Adds a gentle low-frequency shelf with linked peak protection in any profile.",
+                        {AudioPreferences.bassBoost(activity)}) {
+                        AudioPreferences.setBassBoost(activity,!AudioPreferences.bassBoost(activity))
                     }
                 )
             },

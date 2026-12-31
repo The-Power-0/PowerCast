@@ -1,5 +1,13 @@
 # PowerCast changelog
 
+## [0.14.0] — 2026-12-31
+
+- Three music playback profiles in Settings → Audio → Audio profile: Stereo (bit-exact when Bass Boost is off), Pro Logic Surround (the established matrix ambience engine), and Pro Logic Party (experimental all-channel stereo-style matrix).
+- Party creates a full center mix and a strong opposite-polarity, quadrature-phase rear cue from the combined stereo music, even for mono input. It preserves the original left/right direct contribution in the encoded signal and uses a fixed 127-frame (~2.9 ms) alignment delay only in Party; it does not change the stereo PCM transport or add a lookahead buffer.
+- Independent Bass Boost toggle adds a low shelf of up to +4 dB, centered around the lower bass range, in all three profiles. A common-channel peak limiter with a -0.5 dBFS sample-peak ceiling and smooth recovery protects stereo phase relationships during enhanced playback.
+- Live 40 ms profile and bass transitions, persistent settings, 50/100/150% surround intensity, and immediate bit-exact mirroring bypass. Existing stereo defaults remain stereo; old enhanced presets migrate to Pro Logic Surround. Bass Boost defaults off.
+- Home receiver, app ID, persistent signing and resilient output/visualizer infrastructure unchanged. Host reference projection verifies center/rear cues and bass response, not the Pioneer's proprietary active steering, physical speaker loudness, HDMI behavior or real Fire TV performance. Those checks remain pending on hardware; Party is not discrete 5.1 or guaranteed equal speaker output.
+
 ## [0.13.3] — 2026-12-31
 
 - Adaptive visual headroom: a slow peak envelope and soft-knee meter geometry preserve independent frequency movement on loud masters. Separate HDMI brightness envelopes retain the original lighting strength.

@@ -1,7 +1,7 @@
-# PowerCast 0.13.3 — Consistent Reactivity
+# PowerCast 0.14.0 — All-Channel Party Matrix
 
-- Adaptive visual headroom: a slow peak envelope and soft-knee meter geometry preserve independent frequency movement on loud masters. Separate HDMI brightness envelopes retain the original lighting strength.
-- Hold the last credible, accent-backed tempo for up to eight seconds through temporary detection gaps. Brief PCM scheduling gaps freeze rather than erase the sweep; sustained silence and track changes reset evidence. No synthesized beat events.
-- Party Auto reduces perimeter tile count from 32 to 16 per rail before lowering FPS for persistent missed vsyncs. Recover full cadence first, then restore full detail; manual FPS and immediate audio-fault caps remain respected.
-- Diagnostics now report pacing policy, detail mode, displayed/held BPM and original clipped-band count alongside PCM capture rate and measured draw cadence.
-- The existing layout, palette, native analysis, resilient playback buffers, application ID and signing setup are unchanged. Physical 60 FPS and Govee response still require validation on the target Fire TV.
+- Three music playback profiles in Settings → Audio → Audio profile: Stereo (bit-exact when Bass Boost is off), Pro Logic Surround (the established matrix ambience engine), and Pro Logic Party (experimental all-channel stereo-style matrix).
+- Party creates a full center mix and a strong opposite-polarity, quadrature-phase rear cue from the combined stereo music, even for mono input. It preserves the original left/right direct contribution in the encoded signal and uses a fixed 127-frame (~2.9 ms) alignment delay only in Party; it does not change the stereo PCM transport or add a lookahead buffer.
+- Independent Bass Boost toggle adds a low shelf of up to +4 dB, centered around the lower bass range, in all three profiles. A common-channel peak limiter with a -0.5 dBFS sample-peak ceiling and smooth recovery protects stereo phase relationships during enhanced playback.
+- Live 40 ms profile and bass transitions, persistent settings, 50/100/150% surround intensity, and immediate bit-exact mirroring bypass. Existing stereo defaults remain stereo; old enhanced presets migrate to Pro Logic Surround. Bass Boost defaults off.
+- Home receiver, app ID, persistent signing and resilient output/visualizer infrastructure unchanged. Host reference projection verifies center/rear cues and bass response, not the Pioneer's proprietary active steering, physical speaker loudness, HDMI behavior or real Fire TV performance. Those checks remain pending on hardware; Party is not discrete 5.1 or guaranteed equal speaker output.

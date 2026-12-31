@@ -19,23 +19,40 @@ object AudioPreferences {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("profile", choice).putBoolean("stability_defaults_v2", true).apply()
         MainActivity.nativeSetAudioProfile(choice)
     }
-    val spatialLabels = arrayOf("Original stereo", "Natural", "Music", "Concert", "Cinema")
+    val spatialLabels = arrayOf("Stereo", "Pro Logic Surround", "Pro Logic Party")
     val spatialStrengths = intArrayOf(50, 100, 150)
-    fun spatialMode(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getInt("spatial_mode", 0).coerceIn(0, spatialLabels.lastIndex)
+    // Existing enhanced modes migrate to Surround. Keep the original stereo
+    // default; Party and Bass Boost always require an explicit selection.
+    private val nativeSpatialModes = intArrayOf(0, 2, 5)
+    fun spatialMode(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains("matrix_profile")) {
+            val migrated = if (prefs.getInt("spatial_mode", 0) in 1..4) 1 else 0
+            prefs.edit().putInt("matrix_profile", migrated).apply()
+        }
+        return prefs.getInt("matrix_profile", 0).coerceIn(0, spatialLabels.lastIndex)
+    }
 
     fun spatialStrength(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getInt("spatial_strength", 100).let { if (it in spatialStrengths) it else 100 }
 
+    fun bassBoost(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean("bass_boost", false)
+
     fun applySpatial(context: Context) =
-        MainActivity.nativeSetSpatial(spatialMode(context), spatialStrength(context))
+        MainActivity.nativeSetSpatial(nativeSpatialModes[spatialMode(context)], spatialStrength(context), bassBoost(context))
 
     fun setSpatial(context: Context, mode: Int, strength: Int) {
         val m = mode.coerceIn(0, spatialLabels.lastIndex)
         val s = if (strength in spatialStrengths) strength else 100
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt("spatial_mode", m).putInt("spatial_strength", s).apply()
-        MainActivity.nativeSetSpatial(m, s)
+            .putInt("matrix_profile", m).putInt("spatial_strength", s).apply()
+        applySpatial(context)
+    }
+
+    fun setBassBoost(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("bass_boost", enabled).apply()
+        applySpatial(context)
     }
 }
-

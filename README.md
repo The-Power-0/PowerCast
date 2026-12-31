@@ -24,13 +24,14 @@ Native AirPlay audio receiver with album artwork, real-time visualizers and resp
 - **Native AirPlay audio and sender metadata.**
 - **Artwork-derived colors and vinyl/spectrum views.**
 - **High-frequency Party Engine and Govee-friendly HDMI edge zones.**
+- **Stereo, Pro Logic Surround and full-room Party matrix audio, with optional Bass Boost.**
 - **Multi-room receiver discovery.**
 
 ## Get started
 
-**Documented release:** [v0.13.3](https://github.com/The-Power-0/PowerCast/releases/tag/v0.13.3). Install the signed APK, open PowerCast and choose your room in the sender's AirPlay picker. Physical display cadence and external HDMI lighting timing remain device-dependent.
+**Documented release:** [v0.14.0](https://github.com/The-Power-0/PowerCast/releases/tag/v0.14.0). Install the signed APK, open PowerCast and choose your room in the sender's AirPlay picker. Physical display cadence and external HDMI lighting timing remain device-dependent.
 
-PowerCast 0.13.3 retains up to about 86 PCM spectra per second and a supported display target up to 60 FPS, adds adaptive visual headroom, holds reliable tempo through short detection gaps, and reduces perimeter complexity before lowering frame rate. Sustained hardware cadence and Govee timing still need physical validation.
+PowerCast 0.14.0 introduces three audio profiles and an independent Bass Boost toggle in Settings → Audio. Pro Logic Party creates a stronger center and phase-encoded rear mix for compatible stereo matrix receivers. Use Stereo for already matrix-encoded content or normal two-channel listening. Actual speaker output, Fire TV performance and Govee timing depend on hardware and remain pending physical validation.
 
 ## Documentation
 
